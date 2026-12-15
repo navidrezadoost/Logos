@@ -1,0 +1,529 @@
+;; This Source Code Form is subject to the terms of the Mozilla Public
+;; License, v. 2.0. If a copy of the MPL was not distributed with this
+;; file, You can obtain one at http://mozilla.org/MPL/2.0/.
+;;
+;; Copyright (c) KALEIDOS SUBSIDIARY SL
+
+(ns backend-tests.rpc-logos-main-merge-test
+  "P0-013C approved Main merge.
+
+  Exercises the only authorized path that can change a protected Main: an
+  approved Review Request executed through `merge-approved-logos-branch-review`
+  against isolated PostgreSQL."
+  (:require
+   [app.binfile.common :as bfc]
+   [app.common.features :as cfeat]
+   [app.common.uuid :as uuid]
+   [app.db :as db]
+   [app.msgbus :as mbus]
+   [app.rpc :as-alias rpc]
+   [app.rpc.commands.logos-branches :as logos]
+   [backend-tests.helpers :as th]
+   [clojure.test :as t]))
+
+(t/use-fixtures :once
+  (partial th/init-config [:enable-logos-branches
+                           :enable-logos-organizations
+                           :enable-logos-organization-projects
+                           :enable-logos-branch-reviews])
+  th/init-system)
+
+(defn- reset-database
+  [next]
+  (db/transact! th/*pool*
+                (fn [conn]
+                  (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])
+                  (db/exec! conn ["DO $$ DECLARE t text; BEGIN
+                                     FOR t IN SELECT table_name
+                                                FROM information_schema.tables
+                                               WHERE table_schema = 'public'
+                                                 AND table_name <> 'migrations'
+                                     LOOP EXECUTE format('TRUNCATE TABLE %I CASCADE', t);
+                                     END LOOP; END $$;"])))
+  (next))
+
+(t/use-fixtures :each (th/serial reset-database th/clean-storage))
+
+;; ---------------------------------------------------------------------------
+;; Helpers
+;; ---------------------------------------------------------------------------
+
+(defn- exec! [sql & params]
+  (db/exec! th/*pool* (into [sql] params)))
+
+(defn- exec-one! [sql & params]
+  (db/exec-one! th/*pool* (into [sql] params)))
+
+(defn- create-file!
+  [profile project-id name]
+  (th/create-file* 1 {:id (uuid/next)
+                      :profile-id (:id profile)
+                      :project-id project-id
+                      :name name}))
+
+(defn- create-branch!
+  [profile file-id name]
+  (th/command! {::th/type :create-logos-branch
+                ::rpc/profile-id (:id profile)
+                :file-id file-id
+                :name name}))
+
+(defn- grant-project!
+  [project-id profile-id role]
+  (let [flags (case role
+                "project-owner"  [true true true]
+                "project-admin"  [false true true]
+                "project-editor" [false false true])]
+    (exec-one! "INSERT INTO project_profile_rel
+                   (profile_id, project_id, is_owner, is_admin, can_edit)
+                VALUES (?, ?, ?, ?, ?)"
+               profile-id project-id (nth flags 0) (nth flags 1) (nth flags 2))))
+
+(defn- revoke-project-grant!
+  [project-id profile-id]
+  (exec-one! "DELETE FROM project_profile_rel
+               WHERE project_id = ? AND profile_id = ?" project-id profile-id))
+
+(defn- create-org-project!
+  [owner]
+  (let [team-id (:default-team-id owner)
+        org     (:result (th/command! {::th/type :create-logos-organization
+                                       ::rpc/profile-id (:id owner)
+                                       :name (str "Merge Org " (uuid/next))}))
+        project (:result (th/command! {::th/type :create-logos-organization-project
+                                       ::rpc/profile-id (:id owner)
+                                       :organization-id (:id org)
+                                       :team-id team-id
+                                       :name (str "Merge Project " (uuid/next))}))]
+    {:org org :project project :team-id team-id}))
+
+(defn- default-page-id
+  [file-id]
+  (-> (bfc/get-file th/*system* file-id :migrate? false :realize? true)
+      :data :pages first))
+
+(defn- page-name
+  [file-id page-id]
+  (-> (bfc/get-file th/*system* file-id :migrate? false :realize? true)
+      :data :pages-index (get page-id) :name))
+
+(defn- update-file!
+  [profile file-id changes]
+  (let [{:keys [revn vern]} (exec-one! "SELECT revn, vern FROM file WHERE id = ?"
+                                       file-id)]
+    (th/command! {::th/type :update-file
+                  ::rpc/profile-id (:id profile)
+                  :id file-id
+                  :session-id (uuid/next)
+                  :revn revn
+                  :vern vern
+                  :features cfeat/supported-features
+                  :changes changes})))
+
+(defn- rename-page!
+  [profile file-id page-id name]
+  (update-file! profile file-id [{:type :mod-page :id page-id :name name}]))
+
+(defn- add-page!
+  [profile file-id page-id name]
+  (update-file! profile file-id [{:type :add-page :id page-id :name name}]))
+
+(defn- create-review!
+  [profile source-branch-id target-branch-id]
+  (th/command! {::th/type :create-logos-branch-review
+                ::rpc/profile-id (:id profile)
+                :source-branch-id source-branch-id
+                :target-branch-id target-branch-id}))
+
+(defn- assign-reviewer!
+  [profile review-id email]
+  (th/command! {::th/type :assign-logos-branch-review-reviewer
+                ::rpc/profile-id (:id profile)
+                :review-id review-id
+                :email email}))
+
+(defn- approve!
+  [profile review-id generation]
+  (th/command! {::th/type :approve-logos-branch-review
+                ::rpc/profile-id (:id profile)
+                :review-id review-id
+                :generation generation}))
+
+(defn- execute-merge!
+  [profile review-id generation]
+  (th/command! {::th/type :merge-approved-logos-branch-review
+                ::rpc/profile-id (:id profile)
+                :review-id review-id
+                :generation generation}))
+
+(defn- review-row
+  [review-id]
+  (exec-one! "SELECT * FROM logos_branch_review WHERE id = ?" review-id))
+
+(defn- event-types
+  [review-id]
+  (->> (exec! "SELECT event_type FROM logos_branch_review_event
+                WHERE review_id = ? ORDER BY created_at ASC, id ASC" review-id)
+       (mapv :event-type)))
+
+(defn- ledger-rows
+  []
+  (exec! "SELECT * FROM logos_branch_merge"))
+
+(defn- main-revn
+  [file-id]
+  (:revn (exec-one! "SELECT revn FROM file WHERE id = ?" file-id)))
+
+(defn- fixture
+  "An Organization Project with a protected Main, one branch, the requester
+  (Project owner) and an independent reviewer with a direct owner grant.
+
+  `prepare`, when given, runs against the Main File before the lineage exists,
+  so a test can seed native Main content that direct edits can no longer
+  produce once Main is protected."
+  ([] (fixture nil))
+  ([prepare]
+   (let [owner    (th/create-profile* 1 {:is-active true})
+         reviewer (th/create-profile* 2 {:is-active true})
+         {:keys [org project team-id]} (create-org-project! owner)
+         file     (create-file! owner (:id project) "main")
+         _        (when prepare (prepare owner file))
+         branch   (:result (create-branch! owner (:id file) "feature"))]
+     (grant-project! (:id project) (:id reviewer) "project-owner")
+     {:owner owner :reviewer reviewer :org org :project project
+      :team-id team-id :file file :branch branch})))
+
+(defn- approved-review!
+  [{:keys [owner reviewer file branch]}]
+  (let [review (:result (create-review! owner (:id branch) (:id file)))]
+    (t/is (= "open" (:status review)))
+    (assign-reviewer! owner (:id review) (:email reviewer))
+    (let [approved (:result (approve! reviewer (:id review) (:generation review)))]
+      (t/is (= "approved" (:status approved)))
+      approved)))
+
+;; ---------------------------------------------------------------------------
+;; The happy path
+;; ---------------------------------------------------------------------------
+
+(t/deftest approved-review-merges-into-main
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "merged page")
+        review  (approved-review! fx)
+        before  (main-revn (:id file))
+        out     (execute-merge! owner (:id review) (:generation review))]
+
+    (t/is (nil? (:error out)) (pr-str out))
+    (let [result (:result out)]
+      (t/is (= "ok" (:status result)))
+      (t/is (= (inc before) (:new-target-revn result)))
+      (t/is (= (inc before) (:merged-revn result)))
+      (t/is (= (:id owner) (:merged-by result)))
+      (t/is (= "merged" (get-in result [:review :status])))
+      (t/is (= "merged" (get-in result [:review :effective-status]))))
+
+    ;; Main content carries the reviewed change.
+    (t/is (= "merged page" (page-name (:id file) page-id)))
+    (t/is (= (inc before) (main-revn (:id file))))
+
+    ;; Durable execution provenance.
+    (let [row (review-row (:id review))]
+      (t/is (= "merged" (:status row)))
+      (t/is (= (:id owner) (:merged-by row)))
+      (t/is (= (inc before) (:merged-revn row)))
+      (t/is (some? (:merged-merge-id row)))
+      (t/is (some? (:merged-at row))))
+    (t/is (= ["created" "reviewer-assigned" "approved" "merged"]
+             (event-types (:id review))))
+
+    ;; Native history and the merge ledger agree with the new revision.
+    (let [ledger (first (ledger-rows))]
+      (t/is (= "content" (:kind ledger)))
+      (t/is (= (:id file) (:target-branch-id ledger)))
+      (t/is (= (:id file) (:target-file-id ledger)))
+      (t/is (= (:id branch) (:source-branch-id ledger)))
+      (t/is (= (inc before) (:new-target-revn ledger))))
+    (t/is (some? (exec-one! "SELECT id FROM file_change
+                              WHERE file_id = ? AND revn = ?"
+                            (:id file) (inc before))))
+
+    ;; The reviewer still holds authority; the approval is consumed.
+    (t/is (= "merged" (:status (:result (th/command!
+                                         {::th/type :get-logos-branch-review
+                                          ::rpc/profile-id (:id reviewer)
+                                          :review-id (:id review)})))))))
+
+(t/deftest failed-main-merge-rolls-back-and-publishes-after-commit
+  (let [{:keys [owner file branch] :as fx} (fixture)
+        page-id    (default-page-id (:branch-file-id branch))
+        _          (rename-page! owner (:branch-file-id branch) page-id "after commit")
+        review     (approved-review! fx)
+        before     {:revn (main-revn (:id file))
+                    :page-name (page-name (:id file) page-id)}
+        original   logos/execute-merge!
+        published  (atom [])]
+    (with-redefs [logos/execute-merge!
+                  (fn [& args]
+                    (apply original args)
+                    (throw (ex-info "injected failure after native persistence" {})))
+                  mbus/pub!
+                  (fn [_instance & {:keys [topic message]}]
+                    (swap! published conj {:topic topic :message message}))]
+      (let [out (execute-merge! owner (:id review) (:generation review))]
+        (t/is (some? (:error out)) (pr-str out))))
+
+    (t/is (= before {:revn (main-revn (:id file))
+                     :page-name (page-name (:id file) page-id)}))
+    (t/is (empty? (ledger-rows)))
+    (t/is (= "approved" (:status (review-row (:id review)))))
+    (t/is (empty? @published) "rollback must not publish a success event")
+
+    (with-redefs [mbus/pub!
+                  (fn [_instance & {:keys [topic message]}]
+                    (t/is (= (:revn message) (main-revn (:id file)))
+                          "the event is published only after the revision commits")
+                    (swap! published conj {:topic topic :message message}))]
+      (let [out (execute-merge! owner (:id review) (:generation review))]
+        (t/is (nil? (:error out)) (pr-str out))))
+
+    (t/is (= 1 (count @published)))
+    (t/is (= "after commit" (page-name (:id file) page-id)))))
+
+(t/deftest target-only-changes-survive-the-merge
+  (let [page-b (uuid/next)
+        {:keys [owner reviewer file]}
+        (fixture (fn [owner file]
+                   (add-page! owner (:id file) page-b "second page")))
+        page-a (default-page-id (:id file))
+        branch-a (:result (create-branch! owner (:id file) "branch-a"))
+        branch-b (:result (create-branch! owner (:id file) "branch-b"))
+        _      (rename-page! owner (:branch-file-id branch-a) page-a "A page")
+        _      (rename-page! owner (:branch-file-id branch-b) page-b "B page")]
+
+    ;; First merge brings A's change into Main.
+    (let [review-a (:result (create-review! owner (:id branch-a) (:id file)))]
+      (assign-reviewer! owner (:id review-a) (:email reviewer))
+      (approve! reviewer (:id review-a) (:generation review-a))
+      (let [out (execute-merge! owner (:id review-a) (:generation review-a))]
+        (t/is (= "ok" (get-in out [:result :status])) (pr-str out))))
+    (t/is (= "A page" (page-name (:id file) page-a)))
+
+    ;; B's merge must keep A's change and apply B's.
+    (let [review-b (:result (create-review! owner (:id branch-b) (:id file)))]
+      (assign-reviewer! owner (:id review-b) (:email reviewer))
+      (approve! reviewer (:id review-b) (:generation review-b))
+      (let [out (execute-merge! owner (:id review-b) (:generation review-b))]
+        (t/is (= "ok" (get-in out [:result :status])) (pr-str out))))
+    (t/is (= "A page" (page-name (:id file) page-a)))
+    (t/is (= "B page" (page-name (:id file) page-b)))))
+
+(t/deftest no-op-approval-does-not-create-a-fake-revision
+  (let [{:keys [owner reviewer file branch]} (fixture)
+        second  (:result (create-branch! owner (:id file) "second"))
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "same page")
+        _       (rename-page! owner (:branch-file-id second) page-id "same page")]
+
+    ;; The first merge applies the change to Main.
+    (let [review (:result (create-review! owner (:id branch) (:id file)))]
+      (assign-reviewer! owner (:id review) (:email reviewer))
+      (approve! reviewer (:id review) (:generation review))
+      (let [out (execute-merge! owner (:id review) (:generation review))]
+        (t/is (= "ok" (get-in out [:result :status])) (pr-str out))))
+    (let [revn (main-revn (:id file))
+          ;; The second branch carries the identical change, so the merge
+          ;; applies no content and must not invent a Main revision.
+          review (:result (create-review! owner (:id second) (:id file)))]
+      (assign-reviewer! owner (:id review) (:email reviewer))
+      (approve! reviewer (:id review) (:generation review))
+      (let [out (execute-merge! owner (:id review) (:generation review))]
+        (t/is (= "no-op" (get-in out [:result :status])) (pr-str out))
+        (t/is (= revn (get-in out [:result :new-target-revn])))
+        (t/is (= revn (get-in out [:result :merged-revn]))))
+      (t/is (= revn (main-revn (:id file))))
+      (t/is (= "no-op" (:kind (last (ledger-rows)))))
+      (t/is (= revn (:merged-revn (review-row (:id review)))))
+      (t/is (= "merged" (:status (review-row (:id review))))))))
+
+;; ---------------------------------------------------------------------------
+;; Execution denials
+;; ---------------------------------------------------------------------------
+
+(t/deftest unapproved-review-cannot-merge
+  (let [{:keys [owner file branch]} (fixture)
+        review (:result (create-review! owner (:id branch) (:id file)))
+        before (main-revn (:id file))
+        out    (execute-merge! owner (:id review) (:generation review))]
+    (t/is (th/ex-of-code? (:error out) :review-not-approved))
+    (t/is (= before (main-revn (:id file))))
+    (t/is (empty? (ledger-rows)))
+    (t/is (= "open" (:status (review-row (:id review)))))))
+
+(t/deftest stale-generation-cannot-merge
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        review (approved-review! fx)
+        before (main-revn (:id file))
+        out    (execute-merge! owner (:id review) (inc (:generation review)))]
+    (t/is (th/ex-of-code? (:error out) :review-generation-stale))
+    (t/is (= before (main-revn (:id file))))
+    (t/is (empty? (ledger-rows)))
+    (t/is (= "approved" (:status (review-row (:id review)))))
+    (t/is (= (:id reviewer) (:reviewer-id (review-row (:id review)))))))
+
+(t/deftest self-approved-review-cannot-merge
+  ;; The assignment path forbids self-assignment; this simulates a tampered
+  ;; row where the reviewer equals the requester. Execution must still refuse.
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        review (approved-review! fx)
+        before (main-revn (:id file))]
+    (exec-one! "UPDATE logos_branch_review SET reviewer_id = requester_id
+                 WHERE id = ?" (:id review))
+    (let [out (execute-merge! owner (:id review) (:generation review))]
+      (t/is (th/ex-of-code? (:error out) :review-self-approval))
+      (t/is (= before (main-revn (:id file))))
+      (t/is (empty? (ledger-rows)))
+      (t/is (= "approved" (:status (review-row (:id review))))))))
+
+(t/deftest source-advancement-invalidates-the-approval
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)
+        before  (main-revn (:id file))]
+    (rename-page! owner (:branch-file-id branch) page-id "two")
+    (let [out (execute-merge! owner (:id review) (:generation review))]
+      (t/is (th/ex-of-code? (:error out) :review-stale))
+      (t/is (= before (main-revn (:id file))))
+      (t/is (empty? (ledger-rows)))
+      (t/is (= "approved" (:status (review-row (:id review))))))))
+
+(t/deftest main-advancement-invalidates-the-approval
+  (let [{:keys [owner reviewer file branch]} (fixture)
+        other-branch (:result (create-branch! owner (:id file) "other"))
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id other-branch) page-id "other page")
+        review  (approved-review! {:owner owner :reviewer reviewer
+                                   :file file :branch branch})]
+    ;; Another approved merge moves Main.
+    (let [other-review (:result (create-review! owner (:id other-branch) (:id file)))]
+      (assign-reviewer! owner (:id other-review) (:email reviewer))
+      (approve! reviewer (:id other-review) (:generation other-review))
+      (let [out (execute-merge! owner (:id other-review) (:generation other-review))]
+        (t/is (= "ok" (get-in out [:result :status])) (pr-str out))))
+    (let [before (main-revn (:id file))
+          out    (execute-merge! owner (:id review) (:generation review))]
+      (t/is (th/ex-of-code? (:error out) :review-stale))
+      (t/is (= before (main-revn (:id file))))
+      (t/is (= 1 (count (ledger-rows)))))))
+
+(t/deftest reviewer-grant-revocation-invalidates-the-approval
+  (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)
+        before  (main-revn (:id file))]
+    (revoke-project-grant! (:id project) (:id reviewer))
+    (let [out (execute-merge! owner (:id review) (:generation review))]
+      (t/is (th/ex-of-code? (:error out) :review-reviewer-ineligible))
+      (t/is (= before (main-revn (:id file))))
+      (t/is (empty? (ledger-rows))))))
+
+(t/deftest executor-grant-revocation-denies-execution
+  (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)
+        editor  (th/create-profile* 3 {:is-active true})
+        before  (main-revn (:id file))]
+    (grant-project! (:id project) (:id editor) "project-editor")
+    (revoke-project-grant! (:id project) (:id owner))
+    (let [out (execute-merge! owner (:id review) (:generation review))]
+      (t/is (= :not-found (:type (ex-data (:error out)))))
+      (t/is (= before (main-revn (:id file))))
+      (t/is (empty? (ledger-rows)))
+      ;; A remaining editor can still execute the approved merge.
+      (let [ok (execute-merge! editor (:id review) (:generation review))]
+        (t/is (= "ok" (get-in ok [:result :status])) (pr-str ok))
+        (t/is (= (:id editor) (:merged-by (review-row (:id review)))))))))
+
+(t/deftest inactive-organization-denies-execution
+  (let [{:keys [owner file branch org] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)
+        before  (main-revn (:id file))]
+    (exec-one! "UPDATE logos_organization SET status = 'archived' WHERE id = ?"
+               (:id org))
+    (let [out (execute-merge! owner (:id review) (:generation review))]
+      (t/is (= :not-found (:type (ex-data (:error out)))))
+      (t/is (= before (main-revn (:id file))))
+      (t/is (empty? (ledger-rows))))))
+
+(t/deftest cancelled-review-cannot-merge
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)]
+    (th/command! {::th/type :cancel-logos-branch-review
+                  ::rpc/profile-id (:id owner)
+                  :review-id (:id review)})
+    (let [out (execute-merge! owner (:id review) (:generation review))]
+      (t/is (th/ex-of-code? (:error out) :review-not-approved))
+      (t/is (empty? (ledger-rows)))
+      (t/is (= "cancelled" (:status (review-row (:id review))))))))
+
+;; ---------------------------------------------------------------------------
+;; Idempotence and concurrency
+;; ---------------------------------------------------------------------------
+
+(t/deftest duplicate-execution-is-idempotent
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)
+        first*  (execute-merge! owner (:id review) (:generation review))
+        revn    (main-revn (:id file))
+        second* (execute-merge! owner (:id review) (:generation review))]
+    (t/is (= "ok" (get-in first* [:result :status])))
+    (t/is (= "already-merged" (get-in second* [:result :status])) (pr-str second*))
+    (t/is (= revn (main-revn (:id file))))
+    (t/is (= 1 (count (ledger-rows))))
+    (t/is (= (:merged-merge-id (review-row (:id review)))
+             (get-in second* [:result :merge-id])))
+    (t/is (= ["created" "reviewer-assigned" "approved" "merged"]
+             (event-types (:id review))))))
+
+(t/deftest concurrent-executions-serialize
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        review  (approved-review! fx)
+        before  (main-revn (:id file))
+        calls   (doall (repeatedly 2 #(future
+                                        (execute-merge!
+                                         owner (:id review) (:generation review)))))
+        outs    (mapv deref calls)
+        statuses (mapv #(get-in % [:result :status]) outs)]
+    (t/is (= 0 (count (filter :error outs))) (pr-str outs))
+    (t/is (= #{"ok" "already-merged"} (set statuses)) (pr-str statuses))
+    (t/is (= (inc before) (main-revn (:id file))))
+    (t/is (= 1 (count (ledger-rows))))
+    (t/is (= 1 (count (filter #(= "merged" (:event-type %))
+                              (exec! "SELECT event_type FROM logos_branch_review_event
+                                       WHERE review_id = ?" (:id review))))))))
+
+;; ---------------------------------------------------------------------------
+;; Approval and execution stay separate
+;; ---------------------------------------------------------------------------
+
+(t/deftest approval-does-not-touch-main
+  (let [{:keys [owner file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "one")
+        before  (exec-one! "SELECT revn, modified_at FROM file WHERE id = ?"
+                           (:id file))]
+    (approved-review! fx)
+    (t/is (= before (exec-one! "SELECT revn, modified_at FROM file WHERE id = ?"
+                               (:id file))))
+    (t/is (empty? (ledger-rows)))))

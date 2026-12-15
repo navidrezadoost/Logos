@@ -1,0 +1,9 @@
+{
+  "label": "before-q3",
+  "focusLeftCard": true,
+  "activeAfterTab": {
+    "isCard": false,
+    "tag": "BUTTON",
+    "ariaLabel": null
+  }
+}

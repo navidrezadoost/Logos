@@ -1,0 +1,8 @@
+{
+  "label": "before-q3",
+  "test": "F2T1-07 Space default is prevented and the page does not scroll",
+  "result": "FAILED",
+  "expectedSpaceDefaultPrevented": true,
+  "receivedSpaceDefaultPrevented": false,
+  "mechanism": "pre-F2 handler never calls dom/prevent-default for Space, so the keydown default is not cancelled (and nothing activates)."
+}

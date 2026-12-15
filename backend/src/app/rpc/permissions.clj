@@ -1,0 +1,241 @@
+;; This Source Code Form is subject to the terms of the Mozilla Public
+;; License, v. 2.0. If a copy of the MPL was not distributed with this
+;; file, You can obtain one at http://mozilla.org/MPL/2.0/.
+;;
+;; Copyright (c) KALEIDOS SUBSIDIARY SL
+
+(ns app.rpc.permissions
+  "A permission checking helper factories."
+  (:require
+   [app.binfile.common :as bfc]
+   [app.common.exceptions :as ex]
+   [app.common.schema :as sm]
+   [app.config :as cf]
+   [app.db :as db]
+   [app.nitrate :as nitrate]))
+
+(def schema:permissions
+  [:map {:title "Permissions"}
+   [:type {:gen/elements [:membership :share-link]} :keyword]
+   [:is-owner ::sm/boolean]
+   [:is-admin ::sm/boolean]
+   [:can-edit ::sm/boolean]
+   [:can-read ::sm/boolean]
+   [:is-logged ::sm/boolean]])
+
+(def valid-roles
+  #{:admin :owner :editor :viewer})
+
+(defn assign-role-flags
+  [params role]
+  (assert (contains? valid-roles role) "expected a valid role")
+  (cond-> params
+    (= role :owner)
+    (assoc :is-owner true
+           :is-admin true
+           :can-edit true)
+
+    (= role :admin)
+    (assoc :is-owner false
+           :is-admin true
+           :can-edit true)
+
+    (= role :editor)
+    (assoc :is-owner false
+           :is-admin false
+           :can-edit true)
+
+    (= role :viewer)
+    (assoc :is-owner false
+           :is-admin false
+           :can-edit false)))
+
+(defn make-admin-predicate-fn
+  "A simple factory for admin permission predicate functions."
+  [qfn]
+  (assert (fn? qfn) "expected a function")
+  (fn check
+    ([perms] (:is-admin perms))
+    ([conn & args] (check (apply qfn conn args)))))
+
+(defn make-edition-predicate-fn
+  "A simple factory for edition permission predicate functions."
+  [qfn]
+  (assert (fn? qfn) "expected a function")
+  (fn check
+    ([perms] (:can-edit perms))
+    ([conn & args] (check (apply qfn conn args)))))
+
+(defn make-read-predicate-fn
+  "A simple factory for read permission predicate functions."
+  [qfn]
+  (assert (fn? qfn) "expected a function")
+  (fn check
+    ([perms] (:can-read perms))
+    ([conn & args] (check (apply qfn conn args)))))
+
+(defn make-comment-predicate-fn
+  "A simple factory for comment permission predicate functions."
+  [qfn]
+  (assert (fn? qfn) "expected a function")
+  (fn check
+    ([perms]
+     (and (:is-logged perms) (= (:who-comment perms) "all")))
+    ([conn & args]
+     (check (apply qfn conn args)))))
+
+(defn make-check-fn
+  "Helper that converts a predicate permission function to a check
+  function (function that raises an exception)."
+  [pred]
+  (fn [& args]
+    (when-not (apply pred args)
+      (ex/raise :type :not-found
+                :code :object-not-found
+                :hint "not found"))))
+
+;; --- Organization owner (Nitrate) viewer access
+;;
+;; Read-permission helpers that augment normal Penpot membership with
+;; Nitrate organization-owner viewer access. Edit/admin permission
+;; providers intentionally stay membership-only.
+
+(def viewer-role-flags
+  "Role flags granted to a non-member organization owner: read-only.
+  Shared so callers that build full team/file rows shape permissions the
+  same way the permission lookups do."
+  {:is-owner false
+   :is-admin false
+   :can-edit false})
+
+(def ^:private sql:get-team-id-for-project
+  "SELECT team_id FROM project WHERE id = ?")
+
+(def ^:private sql:get-team-id-for-file
+  "SELECT p.team_id
+     FROM file AS f
+     JOIN project AS p ON (p.id = f.project_id)
+    WHERE f.id = ?")
+
+(defn get-team-id-for-project
+  [cfg project-id]
+  (some-> (db/exec-one! cfg [sql:get-team-id-for-project project-id])
+          (:team-id)))
+
+(defn get-team-id-for-file
+  [cfg file-id]
+  (some-> (db/exec-one! cfg [sql:get-team-id-for-file file-id])
+          (:team-id)))
+
+(defn resolve-team-id
+  [cfg {:keys [team-id project-id file-id]}]
+  (cond
+    (some? team-id)    team-id
+    (some? project-id) (get-team-id-for-project cfg project-id)
+    (some? file-id)    (get-team-id-for-file cfg file-id)))
+
+(defn get-organization-owner-permissions
+  "When `profile-id` is a non-member owner of the organization that owns
+  the team/project/file referenced by `params`, returns read-only viewer
+  permissions; otherwise nil."
+  [cfg profile-id & {:as params}]
+  (when-let [team-id (resolve-team-id cfg params)]
+    (when (nitrate/organization-owner-of-team? cfg profile-id team-id)
+      (assoc viewer-role-flags
+             :can-read true
+             :type :membership
+             :is-logged (some? profile-id)))))
+
+;; Project organization scope has one source of truth: a nullable
+;; project.organization_id. No scope_kind column or second state machine is
+;; needed. Until that additive column exists, native project rows lack the key
+;; and continue down the standalone permission path.
+(def ^:private sql:get-project-for-file
+  "SELECT p.* FROM project AS p JOIN file AS f ON f.project_id = p.id
+    WHERE f.id = ?")
+
+(def ^:private sql:get-direct-project-role
+  "SELECT is_owner, is_admin, can_edit FROM project_profile_rel
+    WHERE project_id = ? AND profile_id = ?")
+
+(defn get-project-for-file
+  [cfg file-id]
+  (db/exec-one! cfg [sql:get-project-for-file file-id]))
+
+(defn get-organization-project-permissions
+  "Only an explicit project grant confers content access in an active Logos
+  organization. Neither its owner/member nor the legacy team is a fallback."
+  [cfg profile-id {:keys [id organization-id]}]
+  (when (and profile-id organization-id
+             (contains? cf/flags :logos-organizations)
+             (contains? cf/flags :logos-organization-projects)
+             (= "active" (:status (db/get cfg :logos-organization
+                                          {:id organization-id}))))
+    (when-let [{:keys [is-owner is-admin can-edit]}
+               (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
+      {:type :membership
+       :is-owner (boolean is-owner)
+       :is-admin (boolean (or is-owner is-admin))
+       :can-edit (boolean (or is-owner is-admin can-edit))
+       :can-read true
+       :is-logged true})))
+
+(def ^:private sql:get-branch-for-working-file
+  "SELECT id FROM logos_branch WHERE branch_file_id = ? AND NOT is_main")
+
+(defn- branch-access-enabled?
+  [cfg file-id]
+  (or (nil? (db/exec-one! cfg [sql:get-branch-for-working-file file-id]))
+      (contains? cf/flags :logos-branches)))
+
+(def ^:private sql:get-organization-projects-for-team
+  "SELECT p.id, p.organization_id
+     FROM project AS p
+     JOIN logos_organization AS o ON o.id = p.organization_id
+    WHERE p.team_id = ?
+      AND o.status = 'active'")
+
+(defn has-team-asset-read-permissions?
+  "Team fonts have no Project provenance. When a Team contains scoped
+  Projects, expose its shared font assets through a Team-only route only to
+  a profile with a current grant to at least one of those Projects. Team
+  membership alone is not enough. Teams without scoped Projects keep the
+  native Team behavior."
+  [cfg profile-id team-id]
+  (let [projects (db/exec! cfg [sql:get-organization-projects-for-team team-id])]
+    (or (empty? projects)
+        (some #(get-organization-project-permissions cfg profile-id %) projects))))
+
+(defn check-team-asset-read-permissions!
+  [cfg profile-id team-id]
+  (when-not (has-team-asset-read-permissions? cfg profile-id team-id)
+    (ex/raise :type :not-found
+              :code :object-not-found
+              :hint "not found")))
+
+(defn get-file-content-permissions
+  "Use native edit grants for standalone files. Logos organization content
+  instead requires an explicit project grant."
+  [cfg profile-id file-id]
+  (when (branch-access-enabled? cfg file-id)
+    (let [project (get-project-for-file cfg file-id)]
+      (if (:organization-id project)
+        (get-organization-project-permissions cfg profile-id project)
+        (bfc/get-file-permissions cfg profile-id file-id)))))
+
+(defn get-file-read-permissions
+  ([cfg profile-id file-id]
+   (when (branch-access-enabled? cfg file-id)
+     (let [project (get-project-for-file cfg file-id)]
+       (if (:organization-id project)
+         (get-organization-project-permissions cfg profile-id project)
+         (or (bfc/get-file-permissions cfg profile-id file-id)
+             (get-organization-owner-permissions cfg profile-id :file-id file-id))))))
+
+  ([cfg profile-id file-id share-id]
+   (when (branch-access-enabled? cfg file-id)
+     (let [project (get-project-for-file cfg file-id)]
+       (if (:organization-id project)
+         (get-organization-project-permissions cfg profile-id project)
+         (or (bfc/get-file-permissions cfg profile-id file-id share-id)
+             (get-organization-owner-permissions cfg profile-id :file-id file-id)))))))

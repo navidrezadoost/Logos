@@ -1,0 +1,14 @@
+[package]
+name = "logos-geometry-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+build = "build.rs"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+logos-geometry = { path = "../logos-geometry" }
+wasm-bindgen = "=0.2.126"

@@ -1,0 +1,709 @@
+{
+  "operation_count": 41,
+  "operations": [
+    {
+      "category": "page metadata",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-comment-thread-position",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-comment-thread-position`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 529
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page metadata",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-guide",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-guide`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 542
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page metadata",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-flow",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-flow`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 558
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page metadata",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-default-grid",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-default-grid`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 574
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "shape lifecycle",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "add-obj",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:add-obj`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 611
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "shape attributes",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mod-obj",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mod-obj`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 646
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "shape hierarchy",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "reorder-children",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:reorder-children`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 676
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "shape lifecycle",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "del-obj",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:del-obj`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 682
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "shape repair",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "fix-obj",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:fix-obj`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 688
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "derived geometry",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "reg-objects",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:reg-objects`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 700
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "shape hierarchy",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mov-objects",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mov-objects`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 756
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page lifecycle",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "add-page",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:add-page`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 872
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page metadata",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mod-page",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mod-page`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 882
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "plugin metadata",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-plugin-data",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-plugin-data`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 919
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page lifecycle",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "del-page",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:del-page`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Schema/processor traced; live persistence, negative, revision, and duplicate cases not executed.",
+      "readiness": "PARTIAL",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 945
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "page lifecycle",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mov-page",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mov-page`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 949
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "add-color",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:add-color`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 953
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mod-color",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mod-color`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 957
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "del-color",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:del-color`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 961
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "media asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "add-media",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:add-media`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 967
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "media asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mod-media",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mod-media`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 971
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "media asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "del-media",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:del-media`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 975
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "component library",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "add-component",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:add-component`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 981
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "component library",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mod-component",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mod-component`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 985
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "component library",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "del-component",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:del-component`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 989
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "component library",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "restore-component",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:restore-component`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 993
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "component library",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "purge-component",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:purge-component`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 997
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "add-typography",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:add-typography`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1003
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "mod-typography",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:mod-typography`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1007
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library asset",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "del-typography",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:del-typography`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1011
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token library",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-tokens-lib",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-tokens-lib`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1017
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token data",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-token",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-token`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1021
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token data",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-token-set",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-token-set`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1038
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token data",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-token-theme",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-token-theme`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1053
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token status",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-tokens-status",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-tokens-status`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1071
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token status",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-own-tokens-status",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-own-tokens-status`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1076
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token organization",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "rename-token-set-group",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:rename-token-set-group`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1083
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token organization",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "move-token-set",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:move-token-set`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1088
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "token organization",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "move-token-set-group",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:move-token-set-group`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1093
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "document option",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-base-font-size",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-base-font-size`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1100
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    },
+    {
+      "category": "library reference",
+      "error_and_integrity": "Schema, referential and feature/version-specific behavior requires per-operation qualification.",
+      "idempotency": "Not assumed.",
+      "name": "set-tokens-source",
+      "payload_fields": null,
+      "payload_schema": "app.common.files.changes/schema:change branch `:set-tokens-source`",
+      "preconditions": "Defined by the corresponding schema branch and process-change implementation; detailed negative cases are not yet fixture-qualified.",
+      "qualification_note": "Source-indexed only; no runtime payload, error, or revision behavior qualification.",
+      "readiness": "SOURCE_TRACED",
+      "revision_history": "Frontend produces inverse/forward records; backend persistence/revision effect requires update-file qualification.",
+      "source": {
+        "file": "common/src/app/common/files/changes.cljc",
+        "line": 1104
+      },
+      "state_transition": "See source implementation at recorded line; change order is preserved."
+    }
+  ],
+  "readiness_counts": {
+    "PARTIAL": 7,
+    "QUALIFIED": 0,
+    "SOURCE_TRACED": 34,
+    "UNRESOLVED": 0
+  },
+  "source_commit": "aa12e5208136804cbf8f80870bd4f36c69bee438"
+}

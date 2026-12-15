@@ -1,0 +1,23 @@
+Official source checkout verification
+
+Clone source: https://github.com/penpot/penpot.git
+Clone command: git clone --branch 2.19.3 --single-branch
+Tag ref: refs/tags/2.19.3
+Tag kind: lightweight (refs/tags/2.19.3 points directly to a commit)
+Tag commit: aa12e5208136804cbf8f80870bd4f36c69bee438
+Remote tag ref: aa12e5208136804cbf8f80870bd4f36c69bee438 refs/tags/2.19.3
+GitHub release: 2.19.3, published 2026-11-18T12:58:30Z, not draft/prerelease
+GitHub release URL: https://github.com/penpot/penpot/releases/tag/2.19.3
+
+Signature verification:
+- No annotated tag object exists, so git verify-tag reports a non-tag object.
+- The commit includes an RSA signature (key ID B5690EEEBB952194).
+- Local git verify-commit cannot validate it because that public key is not in the local keyring.
+- GitHub's official commit API reports verified=true, reason=valid, verified_at=2026-11-18T11:51:31Z.
+
+Working tree: clean after clone and remote metadata inspection.
+Required paths: frontend/resources/images/icons/ exists; frontend/resources/images/cursors/comments.svg exists; frontend/package.json, frontend/scripts/_helpers.js, and manage.sh exist.
+Tracked icons: see the official Git tree; icons and cursor files are tracked, not generated or submodule content.
+Submodules: none reported by git submodule status.
+Root package.json version field: 2.17.0 (not the release identifier).
+Tag CHANGES.md top release section: 2.19.2; GitHub release 2.19.3 is the authoritative tag-to-release record.

@@ -1,0 +1,7 @@
+               total        used        free      shared  buff/cache   available
+Mem:            30Gi        29Gi       648Mi       3.1Gi       4.7Gi       1.9Gi
+Swap:          8.8Gi       8.8Gi       6.3Mi
+CONTAINER ID   NAME                                         CPU %     MEM USAGE / LIMIT    MEM %     NET I/O           BLOCK I/O        PIDS
+db77ceb78d45   logos-penpot-reference-p0-002b-r2-backend    3.02%     819.1MiB / 1.25GiB   63.99%    851kB / 1MB       1.19GB / 9.7MB   64
+6e4fbaaf4de3   logos-penpot-reference-p0-002b-r2-postgres   0.35%     30.83MiB / 384MiB    8.03%     1.03MB / 844kB    665MB / 95.3MB   10
+ffcf69b88738   logos-penpot-reference-p0-002b-r2-valkey     0.08%     6.203MiB / 96MiB     6.46%     87.8kB / 50.1kB   563MB / 1.32MB   6

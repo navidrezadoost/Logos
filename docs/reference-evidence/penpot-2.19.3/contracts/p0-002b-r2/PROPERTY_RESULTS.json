@@ -1,0 +1,133 @@
+{
+  "after-add-response-revn": 0,
+  "after-add-revn": 1,
+  "aggregate": {
+    "all-steps-pass": true,
+    "hierarchy-integrity": true,
+    "load-save-load-stable": true,
+    "stable-identity": true
+  },
+  "file-id": "77796a34-887e-817a-8008-f97b1f28df5c",
+  "final-revn": 9,
+  "fixture-id": "R2-PERSISTENCE-PROPERTY",
+  "initial-revn": 0,
+  "page-id": "77796a34-887e-817a-8008-f97b1f28df5d",
+  "rounds": 8,
+  "seed": 20261120,
+  "shape-id": "68e15a7b-9571-4148-85a8-5906e69b4a8a",
+  "source-commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+  "steps": [
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 2,
+      "requested-x": 494.0,
+      "response-revn": 1,
+      "step": 1
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 3,
+      "requested-x": 8120.1,
+      "response-revn": 2,
+      "step": 2
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 4,
+      "requested-x": 85243.2,
+      "response-revn": 3,
+      "step": 3
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 5,
+      "requested-x": 92869.3,
+      "response-revn": 4,
+      "step": 4
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 6,
+      "requested-x": 30996.4,
+      "response-revn": 5,
+      "step": 5
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 7,
+      "requested-x": 38622.5,
+      "response-revn": 6,
+      "step": 6
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 8,
+      "requested-x": 15745.6,
+      "response-revn": 7,
+      "step": 7
+    },
+    {
+      "checks": {
+        "persisted-x": true,
+        "revision-increment": true,
+        "stable-page-order": true,
+        "stable-parent": true,
+        "stable-shape-id": true,
+        "unrelated-attributes": true
+      },
+      "loaded-revn": 9,
+      "requested-x": 23371.7,
+      "response-revn": 8,
+      "step": 8
+    }
+  ]
+}

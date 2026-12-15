@@ -1,0 +1,15 @@
+Source checkout: /tmp/logos-penpot-reference-p0-r1/source
+Tag commit: aa12e5208136804cbf8f80870bd4f36c69bee438
+Git status --short: empty
+
+Generated paths verified after official build steps:
+frontend/resources/public/images/sprites/symbol/icons.svg
+frontend/target/index.js
+frontend/resources/public/index.html
+frontend/resources/public/js/libs.js
+frontend/resources/public/js/worker/render.js
+render-wasm/target/frontend/wasm32-unknown-emscripten/debug/render_wasm.wasm
+render-wasm/target/export/wasm32-unknown-emscripten/debug/render_wasm.wasm
+exporter/target/app.js
+
+Initial build transient: frontend library watcher started before target/index.js existed and logged one unresolved import. The official UI package build generated target/index.js; the next library build completed with 0 warnings and 0 errors. No placeholder was created.

@@ -1,0 +1,27 @@
+{
+  "archive-bytes": 3452,
+  "archive-path": "/persistence-output/GF006-native-roundtrip.penpot",
+  "archive-sha256": "e23660c238440bcc1a86f15e1d10ae4e4afe4c551a4d63ac114ae630d803d61c",
+  "asset-object-id": "07af31fe-1468-4376-8282-c9e3557f4601",
+  "asset-retrieval": "R2 dedicated filesystem object returned by export-binfile",
+  "export-http-status": 200,
+  "fixture-id": "GF-006-NATIVE-ARCHIVE-ROUNDTRIP",
+  "import-http-status": 200,
+  "import-result-keys": [
+    "file-ids",
+    "resolution"
+  ],
+  "imported-file-id": "77796a34-887e-817a-8008-f97ea4daf826",
+  "roundtrip-shape-preserved": true,
+  "shape-values": {
+    "height": 42.0,
+    "id": "247f26dc-21b1-413e-b931-10a0d9a2b455",
+    "type": "rect",
+    "width": 81.0,
+    "x": 8.0,
+    "y": 9.0
+  },
+  "source-commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+  "source-file-id": "77796a34-887e-817a-8008-f97ea4cd85b9",
+  "upload-http-status": 200
+}

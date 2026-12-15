@@ -1,0 +1,4 @@
+fixture_candidate=/home/navidrezadoost/Documents/Github/Logos-Native/results/GEOMETRY_GOLDEN_FIXTURES.generated.json cases=52 expected_from_live_clojure=52
+   Compiling logos-geometry v0.1.0 (/home/navidrezadoost/Documents/Github/Logos-Native/rust/logos-geometry)
+    Finished `release` profile [optimized] target(s) in 0.19s
+geometry differential cases=52 mismatches=0

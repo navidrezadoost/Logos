@@ -1,0 +1,145 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "common/refactor/common-dashboard";
+@use "ds/_borders.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/_utils.scss" as *;
+@use "refactor/common-refactor" as *;
+
+.project-breadcrumb {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: $s-8;
+  margin-inline-start: $s-12;
+  min-inline-size: 0;
+}
+
+.project-breadcrumb-link {
+  color: var(--color-foreground-secondary);
+  flex: 0 0 auto;
+  font-size: $fs-14;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--color-foreground-primary);
+  }
+
+  @include focus;
+}
+
+.project-breadcrumb-separator {
+  color: var(--color-foreground-secondary);
+  flex: 0 0 auto;
+}
+
+.project-breadcrumb-title {
+  color: var(--color-foreground-primary);
+  flex: 0 1 auto;
+  font-size: $fs-24;
+  font-weight: $fw400;
+  margin: 0;
+  max-inline-size: min(44vw, $s-712);
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: all;
+  white-space: nowrap;
+}
+
+@media (width <= 720px) {
+  .project-breadcrumb {
+    gap: $s-4;
+  }
+
+  .project-breadcrumb-title {
+    font-size: $fs-18;
+  }
+
+  .project-header-actions {
+    column-gap: $s-8;
+  }
+}
+
+.dashboard-container {
+  flex: 1 0 0;
+  margin-inline-end: var(--sp-l);
+  overflow-y: auto;
+  inline-size: 100%;
+  border-block-start: $b-1 solid var(--color-background-quaternary);
+  padding-block-end: var(--sp-xxxl);
+}
+
+.placeholder-placement {
+  margin: var(--sp-l) var(--sp-xxxl);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-container {
+  border-block-start-color: var(--logos-ui-border, var(--color-background-quaternary));
+}
+
+:global([data-logos-appearance="aurora"]) .dashboard-container {
+  block-size: auto;
+  overflow: visible;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-breadcrumb-link {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+
+  &:hover {
+    color: var(--logos-ui-text, var(--color-foreground-primary));
+  }
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-breadcrumb-separator {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-breadcrumb-title {
+  color: var(--logos-ui-text, var(--color-foreground-primary));
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-breadcrumb-link:focus-visible {
+  background-color: var(--logos-ui-surface, var(--color-background-tertiary));
+  border-color: var(--logos-ui-muted, var(--color-accent-primary));
+  color: var(--logos-ui-text, var(--color-foreground-primary));
+  outline: 2px solid var(--logos-ui-muted, var(--color-accent-primary));
+  outline-offset: 2px;
+}
+
+// Limit file-header controls to the Aurora File Explorer and Drafts pages.
+/* stylelint-disable selector-max-compound-selectors */
+/* stylelint-disable selector-max-specificity */
+:global(body.default)
+  [data-logos-appearance="aurora"]:has(
+    :is([data-logos-dashboard-page-breadcrumb], [id="dashboard-drafts-title"])
+  ) {
+  .dashboard-header-actions [class*="icon-button"] {
+    --button-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+    --button-hover-bg-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    --button-hover-fg-color: var(--logos-ui-text, var(--color-accent-primary));
+    --button-active-bg-color: var(--logos-ui-raised, var(--color-background-quaternary));
+    --button-active-fg-color: var(--logos-ui-text, var(--color-accent-primary));
+    --button-focus-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+    --button-focus-inner-ring-color: var(--logos-ui-muted, transparent);
+    --button-focus-outer-ring-color: var(--logos-ui-muted, var(--color-accent-primary));
+    --button-disabled-fg-color: var(--logos-ui-muted, var(--color-accent-primary-muted));
+  }
+
+  [data-testid^="dashboard-files-layout-"] [class*="icon-button"] {
+    --button-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+    --button-hover-bg-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    --button-hover-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+    --button-active-bg-color: var(--logos-ui-raised, var(--color-background-quaternary));
+    --button-active-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+    --button-focus-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+    --button-focus-inner-ring-color: transparent;
+    --button-focus-outer-ring-color: var(--logos-ui-muted, var(--color-accent-primary));
+  }
+}
+/* stylelint-enable selector-max-specificity */
+/* stylelint-enable selector-max-compound-selectors */

@@ -1,0 +1,42 @@
+{
+  "backend_image": {
+    "local_image_available": false,
+    "manifest_digest": "sha256:bf10f878d30a3eeaa1ed06a7380471462723a1915fe71f128b474bd903e5f248",
+    "platform": "linux/amd64",
+    "pull_attempt_seconds": 262,
+    "pull_result": "No layer progress or local image; stopped before container creation",
+    "reference": "penpotapp/backend:2.19.3"
+  },
+  "execution": {
+    "account_project_file_created": false,
+    "backend_migrations_applied": false,
+    "compose_project_created": false,
+    "containers_created": false,
+    "database_initialized": false,
+    "object_storage_verified": false,
+    "postgres_storage_verified": false
+  },
+  "host_capacity_observation": "30 GiB RAM; approximately 2.4 GiB available and swap fully used at preflight. No new container was started.",
+  "isolation_design": {
+    "compose_project": "logos-p0-002b-r1",
+    "container_names_prefix": "logos-p0-002b-r1-",
+    "host_bindings": "127.0.0.1:13659 backend only",
+    "network": "logos-p0-002b-r1-net",
+    "volumes": [
+      "logos-p0-002b-r1-postgres",
+      "logos-p0-002b-r1-objects"
+    ]
+  },
+  "reference": {
+    "commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+    "initial_and_final_git_status": "clean; detached HEAD",
+    "source_path": "/tmp/logos-penpot-reference-p0-r1/source",
+    "tag": "2.19.3"
+  },
+  "status": "BLOCKED_BEFORE_STACK_CREATION",
+  "supporting_images": {
+    "postgres": "postgres:18.6 sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+    "rustfs": "rustfs/rustfs:1.0.3 sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b",
+    "valkey": "valkey/valkey:8.1.10 sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2"
+  }
+}

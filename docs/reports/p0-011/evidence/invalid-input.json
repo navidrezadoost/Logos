@@ -1,0 +1,12 @@
+{
+  "forged": {
+    "status": 400
+  },
+  "blank": {
+    "status": 400,
+    "code": "invalid-name"
+  },
+  "oversized": {
+    "status": 400
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "seed_policy": "Fixed seeds required for future executable backend properties.",
+  "executed_properties": [],
+  "seed_values": [],
+  "status": "NOT_EXECUTED",
+  "reason": "No persistence reference service was available."
+}

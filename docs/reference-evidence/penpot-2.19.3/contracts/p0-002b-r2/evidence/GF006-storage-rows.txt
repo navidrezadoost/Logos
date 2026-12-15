@@ -1,0 +1,4 @@
+migrations=173;latest=0158-del-forbidden-file-library-rels
+77796a34-887e-817a-8008-f97a01cff4db|revn=2|vern=0|version=67|storage=db|type=main|bytes=793|metadata=null
+77796a34-887e-817a-8008-f97a01cff4db|revn=1|change_bytes=530
+77796a34-887e-817a-8008-f97a01cff4db|revn=2|change_bytes=185

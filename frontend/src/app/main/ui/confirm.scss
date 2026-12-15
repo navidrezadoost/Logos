@@ -1,0 +1,143 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "ds/_utils.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/_borders.scss" as *;
+@use "ds/typography.scss" as *;
+
+.modal-overlay {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-set);
+  background-color: var(--color-overlay-default);
+}
+
+.modal-container {
+  position: relative;
+  padding: var(--sp-xxxl);
+  border-radius: $br-8;
+  background-color: var(--color-background-primary);
+  border: $b-2 solid var(--color-background-quaternary);
+  min-inline-size: px2rem(364);
+  min-block-size: $sz-192;
+  max-inline-size: $sz-512;
+  max-block-size: $sz-512;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-xxl);
+}
+
+:global(body.default) .modal-container.aurora-dashboard-confirm {
+  --logos-ui-surface: #2a2f58;
+  --logos-ui-raised: #2e325c;
+  --logos-ui-border: #40466f;
+  --logos-ui-text: #f7f8ff;
+  --logos-ui-muted: #c3cce9;
+
+  background-color: var(--logos-ui-surface);
+  border-color: var(--logos-ui-border);
+  box-shadow: 0 12px 32px rgb(10 12 35 / 0.2);
+
+  .modal-title {
+    color: var(--logos-ui-text);
+  }
+
+  .modal-close-btn {
+    --button-fg-color: var(--logos-ui-muted);
+    --button-hover-bg-color: var(--logos-ui-raised);
+    --button-hover-fg-color: var(--logos-ui-text);
+    --button-active-bg-color: var(--logos-ui-raised);
+    --button-active-fg-color: var(--logos-ui-text);
+    --button-focus-fg-color: var(--logos-ui-text);
+    --button-focus-inner-ring-color: transparent;
+    --button-focus-outer-ring-color: var(--logos-ui-muted);
+  }
+
+  .modal-scd-msg,
+  .modal-subtitle,
+  .modal-msg {
+    color: var(--logos-ui-muted);
+  }
+
+  .modal-footer {
+    > :global(button:first-child) {
+      --button-bg-color: transparent;
+      --button-fg-color: var(--logos-ui-muted);
+      --button-hover-bg-color: var(--logos-ui-raised);
+      --button-hover-fg-color: var(--logos-ui-text);
+      --button-active-bg-color: var(--logos-ui-raised);
+      --button-active-fg-color: var(--logos-ui-text);
+      --button-disabled-bg-color: transparent;
+      --button-disabled-fg-color: #969fbe;
+      --button-focus-bg-color: var(--logos-ui-raised);
+      --button-focus-fg-color: var(--logos-ui-text);
+      --button-focus-inner-ring-color: transparent;
+      --button-focus-outer-ring-color: var(--logos-ui-muted);
+    }
+
+    > :global(button:last-child) {
+      --button-focus-inner-ring-color: var(--logos-ui-surface);
+      --button-focus-outer-ring-color: var(--logos-ui-muted);
+    }
+  }
+}
+
+.modal-title {
+  color: var(--color-foreground-primary);
+}
+
+.modal-close-btn {
+  position: absolute;
+  inset-block-start: var(--sp-m);
+  inset-inline-end: var(--sp-m);
+}
+
+.modal-content {
+  @include use-typography("body-large");
+}
+
+.modal-item-element {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-xs);
+}
+
+.modal-component-icon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--color-foreground-secondary);
+}
+
+.modal-component-name {
+  @include use-typography("body-large");
+
+  color: var(--color-foreground-secondary);
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-l);
+}
+
+// TODO: `.modal-subtitle` appears unused in `confirm.cljs` — verify before removal
+.modal-scd-msg,
+.modal-subtitle,
+.modal-msg {
+  @include use-typography("body-large");
+
+  overflow-wrap: anywhere;
+  color: var(--color-foreground-secondary);
+}
+
+.modal-error-msg {
+  margin-block: var(--sp-xxl);
+}

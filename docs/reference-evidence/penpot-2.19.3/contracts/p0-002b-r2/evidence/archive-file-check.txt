@@ -1,0 +1,8 @@
+/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/evidence/archives/GF006-native-roundtrip.penpot: Zip archive data, made by v2.0, extract using at least v2.0, last modified Nov 20 2026 12:24:18, uncompressed size 3054, method=deflate
+Archive:  /tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/evidence/archives/GF006-native-roundtrip.penpot
+    testing: files/77796a34-887e-817a-8008-f97ea4cd85b9.json   OK
+    testing: files/77796a34-887e-817a-8008-f97ea4cd85b9/pages/77796a34-887e-817a-8008-f97ea4cd85ba.json   OK
+    testing: files/77796a34-887e-817a-8008-f97ea4cd85b9/pages/77796a34-887e-817a-8008-f97ea4cd85ba/00000000-0000-0000-0000-000000000000.json   OK
+    testing: files/77796a34-887e-817a-8008-f97ea4cd85b9/pages/77796a34-887e-817a-8008-f97ea4cd85ba/247f26dc-21b1-413e-b931-10a0d9a2b455.json   OK
+    testing: manifest.json            OK
+No errors detected in compressed data of /tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/evidence/archives/GF006-native-roundtrip.penpot.

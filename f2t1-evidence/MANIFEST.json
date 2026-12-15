@@ -1,0 +1,22 @@
+{
+  "task": "LOGOS-V1-F2-T1 browser keyboard qualification",
+  "date": "2026-12-11T14:54:38Z",
+  "mode": "mocked-RPC browser (headless Chromium via Playwright 1.63.0), not real authenticated backend",
+  "after": {
+    "tree": "/home/navidrezadoost/logos-wt/v1-f2-t1-browser-qualification",
+    "head": "a7d5df4e5c5399db57bc29c1f4d1f47dab879507",
+    "grid_cljs_sha256": "c245a0d3d09d32267e5b3beaa7e0d4f6c2813086c55f6fa6bbf2c21f31523617",
+    "grid_cljs_matches_f2_fd96990cff": true,
+    "bundle_main_dashboard_sha256": "2091698841e30aa942218a990ba7147be340a28aa6c0a99715c828283c374877",
+    "served_space_QMARK_occurrences": 1,
+    "result": "8 passed / 8"
+  },
+  "before": {
+    "tree": "/home/navidrezadoost/logos-wt/v1-q3-scss-browser-qualification",
+    "head": "e2d728f66d339e37b1b4e8c2ee5ba028e10c4846",
+    "grid_cljs_sha256": "6400054784b7caf7e3043224b94a98281ed41fee9d61f4108a39f1c674bd4496",
+    "bundle_main_dashboard_sha256": "2001e833df8cec881a86d29a7902afb79a77b3317f01ca7005a503f1f90132cd",
+    "served_space_QMARK_occurrences": 0,
+    "result": "6 passed / 8 (F2T1-03 Space, F2T1-07 Space-default FAILED)"
+  }
+}

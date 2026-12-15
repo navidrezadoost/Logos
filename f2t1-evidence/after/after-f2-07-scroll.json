@@ -1,0 +1,14 @@
+{
+  "label": "after-f2",
+  "spaceDefaultPrevented": true,
+  "activated": true,
+  "before": {
+    "x": 0,
+    "y": 0
+  },
+  "after": {
+    "x": 0,
+    "y": 0
+  },
+  "unchanged": true
+}

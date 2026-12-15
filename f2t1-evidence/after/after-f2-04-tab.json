@@ -1,0 +1,9 @@
+{
+  "label": "after-f2",
+  "focusLeftCard": true,
+  "activeAfterTab": {
+    "isCard": false,
+    "tag": "BUTTON",
+    "ariaLabel": null
+  }
+}

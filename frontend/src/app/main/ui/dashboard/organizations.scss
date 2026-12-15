@@ -1,0 +1,411 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "refactor/common-refactor.scss" as deprecated;
+@use "ds/typography.scss" as t;
+
+.organizations-section {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-24;
+  inline-size: 100%;
+  max-inline-size: deprecated.$s-800;
+  padding-block: deprecated.$s-24;
+  padding-inline: deprecated.$s-32;
+}
+
+.section-header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: deprecated.$s-12;
+  justify-content: space-between;
+}
+
+.section-title {
+  @include t.use-typography("headline-large");
+}
+
+.create-button,
+.submit-button,
+.retry-button {
+  background-color: var(--color-accent-primary);
+  border: none;
+  border-radius: deprecated.$br-8;
+  color: var(--color-static-white);
+  cursor: pointer;
+  font-size: deprecated.$fs-14;
+  padding-block: deprecated.$s-8;
+  padding-inline: deprecated.$s-16;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+.cancel-button {
+  background-color: transparent;
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-8;
+  color: var(--color-foreground-primary);
+  cursor: pointer;
+  font-size: deprecated.$fs-14;
+  padding-block: deprecated.$s-8;
+  padding-inline: deprecated.$s-16;
+}
+
+.create-form {
+  background-color: var(--color-background-secondary);
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-8;
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-16;
+  padding: deprecated.$s-16;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-4;
+}
+
+.field-label {
+  color: var(--color-foreground-secondary);
+  font-size: deprecated.$fs-12;
+}
+
+.field-input {
+  background-color: var(--color-background-primary);
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-4;
+  color: var(--color-foreground-primary);
+  font-size: deprecated.$fs-14;
+  padding-block: deprecated.$s-8;
+  padding-inline: deprecated.$s-12;
+}
+
+.field-textarea {
+  resize: vertical;
+}
+
+.field-error {
+  color: var(--color-foreground-error);
+  font-size: deprecated.$fs-12;
+}
+
+.form-actions {
+  display: flex;
+  gap: deprecated.$s-8;
+  justify-content: flex-end;
+}
+
+.success-message {
+  background-color: var(--color-background-success);
+  border-radius: deprecated.$br-8;
+  color: var(--color-foreground-primary);
+  font-size: deprecated.$fs-14;
+  padding: deprecated.$s-12;
+}
+
+.state {
+  color: var(--color-foreground-secondary);
+  display: flex;
+  flex-direction: column;
+  font-size: deprecated.$fs-14;
+  gap: deprecated.$s-12;
+  padding-block: deprecated.$s-32;
+}
+
+.organization-list {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-8;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.organization-item {
+  align-items: center;
+  background-color: var(--color-background-secondary);
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-8;
+  display: flex;
+  flex-wrap: wrap;
+  gap: deprecated.$s-16;
+  justify-content: space-between;
+  padding-block: deprecated.$s-12;
+  padding-inline: deprecated.$s-16;
+}
+
+.organization-body {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-4;
+}
+
+.organization-name {
+  color: var(--color-foreground-primary);
+  font-size: deprecated.$fs-16;
+}
+
+.organization-description {
+  color: var(--color-foreground-secondary);
+  font-size: deprecated.$fs-12;
+}
+
+.organization-role {
+  color: var(--color-foreground-secondary);
+  font-size: deprecated.$fs-12;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: deprecated.$s-8;
+}
+
+.organization-projects-section {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-16;
+}
+
+.subsection-title {
+  @include t.use-typography("headline-small");
+}
+
+.organization-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-8;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.organization-project-item {
+  background-color: var(--color-background-secondary);
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-8;
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-8;
+  padding-block: deprecated.$s-12;
+  padding-inline: deprecated.$s-16;
+}
+
+.organization-project-body {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: deprecated.$s-12;
+  justify-content: space-between;
+}
+
+.organization-project-name {
+  color: var(--color-foreground-primary);
+  font-size: deprecated.$fs-16;
+}
+
+.organization-project-context {
+  color: var(--color-foreground-secondary);
+  font-size: deprecated.$fs-12;
+}
+
+.organization-project-role {
+  color: var(--color-foreground-secondary);
+  font-size: deprecated.$fs-12;
+}
+
+.organization-project-actions {
+  display: flex;
+  gap: deprecated.$s-8;
+}
+
+.open-button,
+.access-button {
+  background-color: transparent;
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-8;
+  color: var(--color-foreground-primary);
+  cursor: pointer;
+  font-size: deprecated.$fs-14;
+  padding-block: deprecated.$s-4;
+  padding-inline: deprecated.$s-12;
+}
+
+.access-panel {
+  border-block-start: deprecated.$s-1 solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-8;
+  padding-block-start: deprecated.$s-8;
+}
+
+.grant-list {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-4;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.grant-item {
+  color: var(--color-foreground-primary);
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: deprecated.$fs-12;
+  gap: deprecated.$s-4;
+}
+
+.grant-name {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grant-role-select {
+  background-color: var(--input-background-color);
+  border: deprecated.$s-1 solid var(--input-border-color);
+  border-radius: deprecated.$br-4;
+  color: var(--input-foreground-color);
+  font-size: deprecated.$fs-12;
+  padding-block: deprecated.$s-2;
+  padding-inline: deprecated.$s-4;
+}
+
+.grant-role-static {
+  color: var(--color-foreground-secondary);
+}
+
+.grant-remove-button {
+  background: none;
+  border: none;
+  color: var(--color-accent-primary);
+  cursor: pointer;
+  font-size: deprecated.$fs-12;
+  padding: 0;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+.grant-form {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: deprecated.$s-4;
+}
+
+.members-toggle {
+  background-color: transparent;
+  border: deprecated.$s-1 solid var(--border-color);
+  border-radius: deprecated.$br-8;
+  color: var(--color-foreground-primary);
+  cursor: pointer;
+  font-size: deprecated.$fs-14;
+  padding-block: deprecated.$s-4;
+  padding-inline: deprecated.$s-12;
+}
+
+.members-panel {
+  border-block-start: deprecated.$s-1 solid var(--border-color);
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: deprecated.$s-8;
+  padding-block-start: deprecated.$s-8;
+}
+
+.member-list {
+  display: flex;
+  flex-direction: column;
+  gap: deprecated.$s-4;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.member-item {
+  align-items: center;
+  color: var(--color-foreground-primary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: deprecated.$fs-12;
+  gap: deprecated.$s-4;
+}
+
+.member-name {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-self {
+  color: var(--color-foreground-secondary);
+}
+
+.member-role-select {
+  background-color: var(--input-background-color);
+  border: deprecated.$s-1 solid var(--input-border-color);
+  border-radius: deprecated.$br-4;
+  color: var(--input-foreground-color);
+  font-size: deprecated.$fs-12;
+  padding-block: deprecated.$s-2;
+  padding-inline: deprecated.$s-4;
+}
+
+.member-role-static {
+  color: var(--color-foreground-secondary);
+}
+
+.member-remove-button {
+  background: none;
+  border: none;
+  color: var(--color-accent-primary);
+  cursor: pointer;
+  font-size: deprecated.$fs-12;
+  padding: 0;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+.member-form {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: deprecated.$s-4;
+}
+
+@media (width <= 768px) {
+  .organizations-section {
+    padding-inline: deprecated.$s-16;
+  }
+
+  .organization-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .organization-project-body {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

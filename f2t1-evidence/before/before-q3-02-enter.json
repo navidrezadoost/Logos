@@ -1,0 +1,7 @@
+{
+  "label": "before-q3",
+  "outcome": "opened",
+  "url": "http://127.0.0.1:3000/?screen=workspace&team-id=c7ce0794-0992-8105-8004-38e630f40f6d&project-id=c7ce0794-0992-8105-8004-38e630f7920b&file-id=95d6fdd8-48d8-8148-8004-38af910d2dbe",
+  "getFileCalls": 1,
+  "expectExactlyOne": true
+}

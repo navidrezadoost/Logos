@@ -1,0 +1,525 @@
+{
+  "source_repository": "/home/navidrezadoost/Documents/Github/Logos-Native",
+  "source_commit": "cbc8161e5e125d13b2d65f8fba7cbd0d042799fa",
+  "source_branch": "feature/native-workspace-p0-006a",
+  "destination": "experimental/logos-geometry",
+  "scope": "Rust crates, oracle/differential runners, compatibility docs, fixtures, provenance and licensing only; React apps and browser prototype code excluded.",
+  "files": [
+    {
+      "source": "LICENSE",
+      "destination": "experimental/logos-geometry/LICENSE",
+      "source_sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+      "destination_sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+      "match": true
+    },
+    {
+      "source": "LICENSES_AND_ATTRIBUTION.md",
+      "destination": "experimental/logos-geometry/LICENSES_AND_ATTRIBUTION.md",
+      "source_sha256": "2cc9e61a5c510bdc6f4cb648f868615d869a3d94b7e8af600f7c2c8a05ddfcde",
+      "destination_sha256": "2cc9e61a5c510bdc6f4cb648f868615d869a3d94b7e8af600f7c2c8a05ddfcde",
+      "match": true
+    },
+    {
+      "source": "docs/contracts/DOCUMENT_COMPATIBILITY_BOUNDARY.md",
+      "destination": "experimental/logos-geometry/docs/contracts/DOCUMENT_COMPATIBILITY_BOUNDARY.md",
+      "source_sha256": "a84446769dfed7ecee25ee8161390ac067686993b9a1c28996e2c7e772f8d931",
+      "destination_sha256": "a84446769dfed7ecee25ee8161390ac067686993b9a1c28996e2c7e772f8d931",
+      "match": true
+    },
+    {
+      "source": "docs/contracts/DOCUMENT_SCHEMA_GAPS.md",
+      "destination": "experimental/logos-geometry/docs/contracts/DOCUMENT_SCHEMA_GAPS.md",
+      "source_sha256": "a68fd6a97dc9561e672615ab4dae47317fde21e163b9c1d635aa917174fdfd21",
+      "destination_sha256": "a68fd6a97dc9561e672615ab4dae47317fde21e163b9c1d635aa917174fdfd21",
+      "match": true
+    },
+    {
+      "source": "docs/contracts/MINIMAL_DOCUMENT_CONTRACT.md",
+      "destination": "experimental/logos-geometry/docs/contracts/MINIMAL_DOCUMENT_CONTRACT.md",
+      "source_sha256": "96109c855ac1514770546a997656bbd214439a43002ebe72d2cdfd967b1d4c4b",
+      "destination_sha256": "96109c855ac1514770546a997656bbd214439a43002ebe72d2cdfd967b1d4c4b",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/CANONICAL_DOCUMENT_CONTRACT.md",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/CANONICAL_DOCUMENT_CONTRACT.md",
+      "source_sha256": "c19af968c2c19622b9e26eb2e7372f404f8c38305f7885d53563cc4e5e438f24",
+      "destination_sha256": "c19af968c2c19622b9e26eb2e7372f404f8c38305f7885d53563cc4e5e438f24",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/CHANGE_OPERATION_CATALOG.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/CHANGE_OPERATION_CATALOG.json",
+      "source_sha256": "9a6a9d64a9b6bdb340419d722e9d5df5d282eeab6503d70a56d45dfa7e38bee7",
+      "destination_sha256": "9a6a9d64a9b6bdb340419d722e9d5df5d282eeab6503d70a56d45dfa7e38bee7",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/CHANGE_OPERATION_QUALIFICATION_MATRIX.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/CHANGE_OPERATION_QUALIFICATION_MATRIX.json",
+      "source_sha256": "7b6d64424798f9197e394f20a499fe0d53befad1aeff86d00386f77ee88614c0",
+      "destination_sha256": "7b6d64424798f9197e394f20a499fe0d53befad1aeff86d00386f77ee88614c0",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/DOCUMENT_INVARIANTS.md",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/DOCUMENT_INVARIANTS.md",
+      "source_sha256": "43f1ae4949c6001722620cf5ddead2cf532149e504cd1036e944eaa05f02d216",
+      "destination_sha256": "43f1ae4949c6001722620cf5ddead2cf532149e504cd1036e944eaa05f02d216",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/fixtures/GF-001.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/fixtures/GF-001.json",
+      "source_sha256": "15fd7f0f28afbe580aadab3248642a2c9ff01d985a9c50188d9fd960e44db58b",
+      "destination_sha256": "15fd7f0f28afbe580aadab3248642a2c9ff01d985a9c50188d9fd960e44db58b",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/fixtures/GF-002.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/fixtures/GF-002.json",
+      "source_sha256": "6bd0a662658c3def52cce261a2db99d29de514c35d473fa21b3c12e4214f1a54",
+      "destination_sha256": "6bd0a662658c3def52cce261a2db99d29de514c35d473fa21b3c12e4214f1a54",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/fixtures/GF-003.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/fixtures/GF-003.json",
+      "source_sha256": "7233c95c6b2c701de1eb7c0f744bb7dd3a41a5844119c1913678d4b1dd096b35",
+      "destination_sha256": "7233c95c6b2c701de1eb7c0f744bb7dd3a41a5844119c1913678d4b1dd096b35",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/fixtures/GF-004.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/fixtures/GF-004.json",
+      "source_sha256": "2c757547eba339eafed0134cf5fd94fe43b54fe1c569fc213aeacf12c184acde",
+      "destination_sha256": "2c757547eba339eafed0134cf5fd94fe43b54fe1c569fc213aeacf12c184acde",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/fixtures/GF-005.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/fixtures/GF-005.json",
+      "source_sha256": "c991a96f9f0d6dab487e6f3f8c779c67c246b73bb16f84dc1ceb123ceea0fd29",
+      "destination_sha256": "c991a96f9f0d6dab487e6f3f8c779c67c246b73bb16f84dc1ceb123ceea0fd29",
+      "match": true
+    },
+    {
+      "source": "docs/reference/p0-002b/fixtures/GF-006.json",
+      "destination": "experimental/logos-geometry/docs/reference/p0-002b/fixtures/GF-006.json",
+      "source_sha256": "ce14f15b49a19aabe7b9a26937f52dfb6c2d9e8af8fe27cc88586bb31ff2f5d1",
+      "destination_sha256": "ce14f15b49a19aabe7b9a26937f52dfb6c2d9e8af8fe27cc88586bb31ff2f5d1",
+      "match": true
+    },
+    {
+      "source": "docs/reports/BROWSER_ACCEPTANCE_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/BROWSER_ACCEPTANCE_REPORT.md",
+      "source_sha256": "081364d7ff91557e08321822d20ad4171072accfd36afe92111ab04f80066231",
+      "destination_sha256": "081364d7ff91557e08321822d20ad4171072accfd36afe92111ab04f80066231",
+      "match": true
+    },
+    {
+      "source": "docs/reports/BROWSER_GEOMETRY_PRECISION_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/BROWSER_GEOMETRY_PRECISION_REPORT.md",
+      "source_sha256": "719405414e65345c0fdc7219eb3b3cbb6f35d845a0a37176fb4869d5f0b17eab",
+      "destination_sha256": "719405414e65345c0fdc7219eb3b3cbb6f35d845a0a37176fb4869d5f0b17eab",
+      "match": true
+    },
+    {
+      "source": "docs/reports/GEOMETRY_BENCHMARK_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/GEOMETRY_BENCHMARK_REPORT.md",
+      "source_sha256": "4dff5cc3297609510f955a44b1fe1de09788f171145cc3f410c51645601cb2bc",
+      "destination_sha256": "4dff5cc3297609510f955a44b1fe1de09788f171145cc3f410c51645601cb2bc",
+      "match": true
+    },
+    {
+      "source": "docs/reports/GEOMETRY_FIXTURE_PROVENANCE.md",
+      "destination": "experimental/logos-geometry/docs/reports/GEOMETRY_FIXTURE_PROVENANCE.md",
+      "source_sha256": "6c6714b13cdc48f16761dff587a2df2cb3848fe29920ebbffe13a972e41767c6",
+      "destination_sha256": "6c6714b13cdc48f16761dff587a2df2cb3848fe29920ebbffe13a972e41767c6",
+      "match": true
+    },
+    {
+      "source": "docs/reports/GEOMETRY_GOLDEN_FIXTURES.json",
+      "destination": "experimental/logos-geometry/docs/reports/GEOMETRY_GOLDEN_FIXTURES.json",
+      "source_sha256": "4662fe892c9690882cba72a7b4579898c8262980b61f73786470184458c1046a",
+      "destination_sha256": "4662fe892c9690882cba72a7b4579898c8262980b61f73786470184458c1046a",
+      "match": true
+    },
+    {
+      "source": "docs/reports/GEOMETRY_REFERENCE_CONTRACT.md",
+      "destination": "experimental/logos-geometry/docs/reports/GEOMETRY_REFERENCE_CONTRACT.md",
+      "source_sha256": "46b22eb0541132b7321566905012776716203317f0efeb03a78a798de2c54c5d",
+      "destination_sha256": "46b22eb0541132b7321566905012776716203317f0efeb03a78a798de2c54c5d",
+      "match": true
+    },
+    {
+      "source": "docs/reports/LOCAL_MANUAL_ACCEPTANCE.md",
+      "destination": "experimental/logos-geometry/docs/reports/LOCAL_MANUAL_ACCEPTANCE.md",
+      "source_sha256": "bb3934eb01f5bfc260c4c2c65050a1d823409fe45bb464d136cf969e37b2c51a",
+      "destination_sha256": "bb3934eb01f5bfc260c4c2c65050a1d823409fe45bb464d136cf969e37b2c51a",
+      "match": true
+    },
+    {
+      "source": "docs/reports/LOCAL_PERSISTENCE_TEST_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/LOCAL_PERSISTENCE_TEST_REPORT.md",
+      "source_sha256": "ccdc73be31714a03484199a53b80b398e508dcd207dcc412ee9e01dd9283a5a7",
+      "destination_sha256": "ccdc73be31714a03484199a53b80b398e508dcd207dcc412ee9e01dd9283a5a7",
+      "match": true
+    },
+    {
+      "source": "docs/reports/MATRIX_BENCHMARK_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/MATRIX_BENCHMARK_REPORT.md",
+      "source_sha256": "067b01ec6d8e194afaf70ee1b9abe4e4752a12b484b0cda7fa075ac8fe5f48c8",
+      "destination_sha256": "067b01ec6d8e194afaf70ee1b9abe4e4752a12b484b0cda7fa075ac8fe5f48c8",
+      "match": true
+    },
+    {
+      "source": "docs/reports/MATRIX_GOLDEN_FIXTURES.json",
+      "destination": "experimental/logos-geometry/docs/reports/MATRIX_GOLDEN_FIXTURES.json",
+      "source_sha256": "643502941d4e079a533765c82edce211c18c26a3370b86fbe1157052568335e5",
+      "destination_sha256": "643502941d4e079a533765c82edce211c18c26a3370b86fbe1157052568335e5",
+      "match": true
+    },
+    {
+      "source": "docs/reports/MATRIX_REFERENCE_CONTRACT.md",
+      "destination": "experimental/logos-geometry/docs/reports/MATRIX_REFERENCE_CONTRACT.md",
+      "source_sha256": "ca7b80ae90808642a6d6b5ddd17a8d82de238e0eba690145cbe04c610adb6ad5",
+      "destination_sha256": "ca7b80ae90808642a6d6b5ddd17a8d82de238e0eba690145cbe04c610adb6ad5",
+      "match": true
+    },
+    {
+      "source": "docs/reports/NATIVE_WORKSPACE_PERFORMANCE_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/NATIVE_WORKSPACE_PERFORMANCE_REPORT.md",
+      "source_sha256": "088750ca48e51197a48eef89a2ce0c57672c9967dd5f751440c810e2d605d2ad",
+      "destination_sha256": "088750ca48e51197a48eef89a2ce0c57672c9967dd5f751440c810e2d605d2ad",
+      "match": true
+    },
+    {
+      "source": "docs/reports/NUMERIC_PRECISION_DECISIONS.md",
+      "destination": "experimental/logos-geometry/docs/reports/NUMERIC_PRECISION_DECISIONS.md",
+      "source_sha256": "36561cda8eacc03cea4ad32efe484ce918df6739c4253311d7ac212f2b84d4a5",
+      "destination_sha256": "36561cda8eacc03cea4ad32efe484ce918df6739c4253311d7ac212f2b84d4a5",
+      "match": true
+    },
+    {
+      "source": "docs/reports/P0_003_EXECUTION_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/P0_003_EXECUTION_REPORT.md",
+      "source_sha256": "9ea88bda33ab221ad28dad20fdf386b4d13b175bd144351b573c08e822cbc41a",
+      "destination_sha256": "9ea88bda33ab221ad28dad20fdf386b4d13b175bd144351b573c08e822cbc41a",
+      "match": true
+    },
+    {
+      "source": "docs/reports/P0_004_EXECUTION_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/P0_004_EXECUTION_REPORT.md",
+      "source_sha256": "d6f2402a3d9b99fc753d660ab612e903e1a9e89141906bdfd7682f29a014ebde",
+      "destination_sha256": "d6f2402a3d9b99fc753d660ab612e903e1a9e89141906bdfd7682f29a014ebde",
+      "match": true
+    },
+    {
+      "source": "docs/reports/P0_005_ENVIRONMENT_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/P0_005_ENVIRONMENT_REPORT.md",
+      "source_sha256": "29ba1eb26af42576e5857ed4aa98e8dd65be25e66bf4c37db726e048f1868b4d",
+      "destination_sha256": "29ba1eb26af42576e5857ed4aa98e8dd65be25e66bf4c37db726e048f1868b4d",
+      "match": true
+    },
+    {
+      "source": "docs/reports/P0_005_EXECUTION_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/P0_005_EXECUTION_REPORT.md",
+      "source_sha256": "090a13eb1edd61c2bf4a3f617407ddbae6fb5ed62608a03b27c3405e558f72f1",
+      "destination_sha256": "090a13eb1edd61c2bf4a3f617407ddbae6fb5ed62608a03b27c3405e558f72f1",
+      "match": true
+    },
+    {
+      "source": "docs/reports/P0_005_INTEGRATION_REVIEW.md",
+      "destination": "experimental/logos-geometry/docs/reports/P0_005_INTEGRATION_REVIEW.md",
+      "source_sha256": "e5f5e3b364347feefff2f48473d7522b714d1a669dc1403bebadb3af785ff5c9",
+      "destination_sha256": "e5f5e3b364347feefff2f48473d7522b714d1a669dc1403bebadb3af785ff5c9",
+      "match": true
+    },
+    {
+      "source": "docs/reports/REMAINING_PRODUCT_AND_PARITY_GAPS.md",
+      "destination": "experimental/logos-geometry/docs/reports/REMAINING_PRODUCT_AND_PARITY_GAPS.md",
+      "source_sha256": "8be929a4ab0ad21759941e1030b4cbf0d0c06c64bc3908757f011682bda6ba5f",
+      "destination_sha256": "8be929a4ab0ad21759941e1030b4cbf0d0c06c64bc3908757f011682bda6ba5f",
+      "match": true
+    },
+    {
+      "source": "docs/reports/WASM_BROWSER_PERFORMANCE_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/WASM_BROWSER_PERFORMANCE_REPORT.md",
+      "source_sha256": "66fce6a402df85ef92e2b208d0d09668d5519a280551a05c0e22651b59672d44",
+      "destination_sha256": "66fce6a402df85ef92e2b208d0d09668d5519a280551a05c0e22651b59672d44",
+      "match": true
+    },
+    {
+      "source": "docs/reports/WASM_BUILD_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/WASM_BUILD_REPORT.md",
+      "source_sha256": "4ff7a0e61f68f0d04eb622a9c691efc9ab40081e654f07466722068cd0060906",
+      "destination_sha256": "4ff7a0e61f68f0d04eb622a9c691efc9ab40081e654f07466722068cd0060906",
+      "match": true
+    },
+    {
+      "source": "docs/reports/WASM_FAILURE_RECOVERY_REPORT.md",
+      "destination": "experimental/logos-geometry/docs/reports/WASM_FAILURE_RECOVERY_REPORT.md",
+      "source_sha256": "4877cc7bd301f1cfa39b385fcad0a8248587f6b0c8c7b7f06eced8f6a2a06241",
+      "destination_sha256": "4877cc7bd301f1cfa39b385fcad0a8248587f6b0c8c7b7f06eced8f6a2a06241",
+      "match": true
+    },
+    {
+      "source": "docs/reports/WASM_GEOMETRY_ABI.md",
+      "destination": "experimental/logos-geometry/docs/reports/WASM_GEOMETRY_ABI.md",
+      "source_sha256": "7b2d926663a31461139ec7c955de6d04960c944be57f9e8ffea43fc05a3c74e5",
+      "destination_sha256": "7b2d926663a31461139ec7c955de6d04960c944be57f9e8ffea43fc05a3c74e5",
+      "match": true
+    },
+    {
+      "source": "docs/reports/p0-006a-evidence/geometry-differential.log",
+      "destination": "experimental/logos-geometry/docs/reports/p0-006a-evidence/geometry-differential.log",
+      "source_sha256": "4c4866a6f8ea6f6515036904e8693f45e7964460db93e0eec94317946c0fb4a5",
+      "destination_sha256": "4c4866a6f8ea6f6515036904e8693f45e7964460db93e0eec94317946c0fb4a5",
+      "match": true
+    },
+    {
+      "source": "docs/reports/p0-006a-evidence/matrix-differential.log",
+      "destination": "experimental/logos-geometry/docs/reports/p0-006a-evidence/matrix-differential.log",
+      "source_sha256": "ecac30ef0f824e7a7e73fac1b4155e3180a0e1f10c0566cd36e33544a6ea939b",
+      "destination_sha256": "ecac30ef0f824e7a7e73fac1b4155e3180a0e1f10c0566cd36e33544a6ea939b",
+      "match": true
+    },
+    {
+      "source": "docs/reports/p0-006a-evidence/p0-005-source-provenance-before.json",
+      "destination": "experimental/logos-geometry/docs/reports/p0-006a-evidence/p0-005-source-provenance-before.json",
+      "source_sha256": "d71096e2247130ba0828ac83143eecb56fe9f2242db0cc68729f6d3421de33b7",
+      "destination_sha256": "d71096e2247130ba0828ac83143eecb56fe9f2242db0cc68729f6d3421de33b7",
+      "match": true
+    },
+    {
+      "source": "docs/reports/p0-006a-evidence/rust-geometry-tests.log",
+      "destination": "experimental/logos-geometry/docs/reports/p0-006a-evidence/rust-geometry-tests.log",
+      "source_sha256": "c0a42ce0078e23c7a35c350d130e7835b81b7a81b7239a438c8ac20507e60092",
+      "destination_sha256": "c0a42ce0078e23c7a35c350d130e7835b81b7a81b7239a438c8ac20507e60092",
+      "match": true
+    },
+    {
+      "source": "docs/reports/p0-006a-evidence/rust-geometry-wasm-tests.log",
+      "destination": "experimental/logos-geometry/docs/reports/p0-006a-evidence/rust-geometry-wasm-tests.log",
+      "source_sha256": "2b3e629cb6a2350d7a4651e7e66f81258fc48f6ac2030d96970ae997a886e763",
+      "destination_sha256": "2b3e629cb6a2350d7a4651e7e66f81258fc48f6ac2030d96970ae997a886e763",
+      "match": true
+    },
+    {
+      "source": "reference/differential.py",
+      "destination": "experimental/logos-geometry/reference/differential.py",
+      "source_sha256": "d7bdd82aa1430543bceb501c05e2520c0d445d364363ff37af58e800dec59707",
+      "destination_sha256": "d7bdd82aa1430543bceb501c05e2520c0d445d364363ff37af58e800dec59707",
+      "match": true
+    },
+    {
+      "source": "reference/generate_fixtures.clj",
+      "destination": "experimental/logos-geometry/reference/generate_fixtures.clj",
+      "source_sha256": "22a7f4216ea339d70238489458662a43cbaa4a188d2cb94e7e48010c876df97e",
+      "destination_sha256": "22a7f4216ea339d70238489458662a43cbaa4a188d2cb94e7e48010c876df97e",
+      "match": true
+    },
+    {
+      "source": "reference/generate_geometry_fixtures.py",
+      "destination": "experimental/logos-geometry/reference/generate_geometry_fixtures.py",
+      "source_sha256": "bec1aa0767b591e69fbcab495d8ee0cff89a1897b6ad18c853e6ea9b76ea4927",
+      "destination_sha256": "bec1aa0767b591e69fbcab495d8ee0cff89a1897b6ad18c853e6ea9b76ea4927",
+      "match": true
+    },
+    {
+      "source": "reference/generate_geometry_oracle.clj",
+      "destination": "experimental/logos-geometry/reference/generate_geometry_oracle.clj",
+      "source_sha256": "277a1c4f2059c70be2c626ce47188fe0bbc77cb211fe77d023281cc218703a9d",
+      "destination_sha256": "277a1c4f2059c70be2c626ce47188fe0bbc77cb211fe77d023281cc218703a9d",
+      "match": true
+    },
+    {
+      "source": "reference/geometry_differential.py",
+      "destination": "experimental/logos-geometry/reference/geometry_differential.py",
+      "source_sha256": "c8a5c1f6e6a39543b50e2ab98055661caf59cd957aed4f13805ab35d1066718d",
+      "destination_sha256": "c8a5c1f6e6a39543b50e2ab98055661caf59cd957aed4f13805ab35d1066718d",
+      "match": true
+    },
+    {
+      "source": "reference/geometry_fixture_inputs.json",
+      "destination": "experimental/logos-geometry/reference/geometry_fixture_inputs.json",
+      "source_sha256": "3bf713a0c4728132a4f4964e7ec6725d034c6ed93ab0129c6df57fbaad893b37",
+      "destination_sha256": "3bf713a0c4728132a4f4964e7ec6725d034c6ed93ab0129c6df57fbaad893b37",
+      "match": true
+    },
+    {
+      "source": "rust-toolchain.toml",
+      "destination": "experimental/logos-geometry/rust-toolchain.toml",
+      "source_sha256": "2eb836a2c9e8248c73d0fa5099481a017ac71bb3e4ca4f4bd741959fb5f30061",
+      "destination_sha256": "2eb836a2c9e8248c73d0fa5099481a017ac71bb3e4ca4f4bd741959fb5f30061",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry-wasm/Cargo.lock",
+      "destination": "experimental/logos-geometry/rust/logos-geometry-wasm/Cargo.lock",
+      "source_sha256": "18036888b0b1b854b4dd9df4d41c999ef1d541b52e33edd3b10495530562e770",
+      "destination_sha256": "18036888b0b1b854b4dd9df4d41c999ef1d541b52e33edd3b10495530562e770",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry-wasm/Cargo.toml",
+      "destination": "experimental/logos-geometry/rust/logos-geometry-wasm/Cargo.toml",
+      "source_sha256": "0169f4c7dedfc272f2a1cbdfee70e153f6bba3518ac069e2d66d441682eb7810",
+      "destination_sha256": "0169f4c7dedfc272f2a1cbdfee70e153f6bba3518ac069e2d66d441682eb7810",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry-wasm/build.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry-wasm/build.rs",
+      "source_sha256": "abe90bb059857e904715866d25a18a7ede123ca8cf6641d7f863b28db65f4ea1",
+      "destination_sha256": "abe90bb059857e904715866d25a18a7ede123ca8cf6641d7f863b28db65f4ea1",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry-wasm/src/lib.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry-wasm/src/lib.rs",
+      "source_sha256": "271a0fe9e0df522f82e90a65970b5a0016d08d67b82629c7ce1fe8cec1122c0d",
+      "destination_sha256": "271a0fe9e0df522f82e90a65970b5a0016d08d67b82629c7ce1fe8cec1122c0d",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/Cargo.lock",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/Cargo.lock",
+      "source_sha256": "45a6f9341144ca12b3ee345b8a50f17112865e7b80f7e6b19b3a864d531b7c45",
+      "destination_sha256": "45a6f9341144ca12b3ee345b8a50f17112865e7b80f7e6b19b3a864d531b7c45",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/Cargo.toml",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/Cargo.toml",
+      "source_sha256": "b0b5cfcc71709b21e1fb6c3a6c25b4815d8eb1565b95305c331418c8c5444b75",
+      "destination_sha256": "b0b5cfcc71709b21e1fb6c3a6c25b4815d8eb1565b95305c331418c8c5444b75",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/benches/geometry_bench.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/benches/geometry_bench.rs",
+      "source_sha256": "5ad6e77cf537929d8bbb979460f121d39f79acd12041292b6f9d748f8adc52c7",
+      "destination_sha256": "5ad6e77cf537929d8bbb979460f121d39f79acd12041292b6f9d748f8adc52c7",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/benches/matrix_bench.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/benches/matrix_bench.rs",
+      "source_sha256": "7ef36e112eb3ef303f943eb0b4fd7b39819969c97434ce15d1b8f8d3400a91b0",
+      "destination_sha256": "7ef36e112eb3ef303f943eb0b4fd7b39819969c97434ce15d1b8f8d3400a91b0",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/bin/geometry_runner.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/bin/geometry_runner.rs",
+      "source_sha256": "928300799ed3328b393ca18350fdfe413e064f8409aab0098967bab5bdfe8158",
+      "destination_sha256": "928300799ed3328b393ca18350fdfe413e064f8409aab0098967bab5bdfe8158",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/bin/matrix_runner.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/bin/matrix_runner.rs",
+      "source_sha256": "54b8add3664989a62a6715eef71a153a64b8a2e4bac2c389cdd2725bdbbb374a",
+      "destination_sha256": "54b8add3664989a62a6715eef71a153a64b8a2e4bac2c389cdd2725bdbbb374a",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/bounds.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/bounds.rs",
+      "source_sha256": "33d1d6bc2c5bc7a37f4a8c97be01aeeb43bc3cf697af092fdf1723f06045959c",
+      "destination_sha256": "33d1d6bc2c5bc7a37f4a8c97be01aeeb43bc3cf697af092fdf1723f06045959c",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/lib.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/lib.rs",
+      "source_sha256": "0fe3f8505f70629a845c842a27b061fcb83d9fd3918c795f255b674792c67863",
+      "destination_sha256": "0fe3f8505f70629a845c842a27b061fcb83d9fd3918c795f255b674792c67863",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/matrix.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/matrix.rs",
+      "source_sha256": "4a17188d5b820ff00a84b88750a736f7d482a07510b4ffa81754d43de418f968",
+      "destination_sha256": "4a17188d5b820ff00a84b88750a736f7d482a07510b4ffa81754d43de418f968",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/point.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/point.rs",
+      "source_sha256": "8a4a085c3cb17ca6e4bf0200b11fd1a120677bc124d0fc5a26f6f8ac9b3c1286",
+      "destination_sha256": "8a4a085c3cb17ca6e4bf0200b11fd1a120677bc124d0fc5a26f6f8ac9b3c1286",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/src/rect.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/src/rect.rs",
+      "source_sha256": "3c9357240a15f659e9ec603d6d114ace9c6b36c1d9a4786b78a4468e04581373",
+      "destination_sha256": "3c9357240a15f659e9ec603d6d114ace9c6b36c1d9a4786b78a4468e04581373",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/tests/geometry_domain.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/tests/geometry_domain.rs",
+      "source_sha256": "7353242993879bb13c10ab26e45577dd6ebaacfb4f25800249653c6aea8bcd3e",
+      "destination_sha256": "7353242993879bb13c10ab26e45577dd6ebaacfb4f25800249653c6aea8bcd3e",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/tests/geometry_properties.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/tests/geometry_properties.rs",
+      "source_sha256": "708af7c7b9d423f21a1244a258e6e143909755b4756a1f1fd0b8cf99de15fc6a",
+      "destination_sha256": "708af7c7b9d423f21a1244a258e6e143909755b4756a1f1fd0b8cf99de15fc6a",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/tests/matrix_edge_cases.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/tests/matrix_edge_cases.rs",
+      "source_sha256": "aaf4e303716bdfeba3651aa5289f479baa82eb00ef9fbe025da68187cb804db7",
+      "destination_sha256": "aaf4e303716bdfeba3651aa5289f479baa82eb00ef9fbe025da68187cb804db7",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/tests/matrix_properties.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/tests/matrix_properties.rs",
+      "source_sha256": "c08015b80d23d23200af39486b511f2b1a8afc64f20d5bbd5848ad3dae319f1e",
+      "destination_sha256": "c08015b80d23d23200af39486b511f2b1a8afc64f20d5bbd5848ad3dae319f1e",
+      "match": true
+    },
+    {
+      "source": "rust/logos-geometry/tests/matrix_reference.rs",
+      "destination": "experimental/logos-geometry/rust/logos-geometry/tests/matrix_reference.rs",
+      "source_sha256": "4ff2d51ee8a5d28da218ef7dc92b3daf5baf3f8afdffba989266784c4f576525",
+      "destination_sha256": "4ff2d51ee8a5d28da218ef7dc92b3daf5baf3f8afdffba989266784c4f576525",
+      "match": true
+    }
+  ],
+  "preserved_prototype_evidence": [
+    {
+      "source": "P0_006A_EXECUTION_REPORT.md",
+      "destination": "docs/reports/cleanup-001/evidence/prototype/P0_006A_EXECUTION_REPORT.md",
+      "source_sha256": "13eb5daaae5ee3a15ef5db10a1c286d186379a226969b18906bafa51df15552d",
+      "destination_sha256": "13eb5daaae5ee3a15ef5db10a1c286d186379a226969b18906bafa51df15552d"
+    },
+    {
+      "source": "REPOSITORY_MIGRATION_REPORT.md",
+      "destination": "docs/reports/cleanup-001/evidence/prototype/REPOSITORY_MIGRATION_REPORT.md",
+      "source_sha256": "f0ffb9de9253887c156ca1f229fa1c6f606218f51277ba3c9181a5d47c375da7",
+      "destination_sha256": "f0ffb9de9253887c156ca1f229fa1c6f606218f51277ba3c9181a5d47c375da7"
+    },
+    {
+      "source": "SOURCE_PROVENANCE_MANIFEST.json",
+      "destination": "docs/reports/cleanup-001/evidence/prototype/SOURCE_PROVENANCE_MANIFEST.json",
+      "source_sha256": "0b0690db5f6989e8af1c3ecd21f59009673400d671e9fc610e7ab0295b834ece",
+      "destination_sha256": "0b0690db5f6989e8af1c3ecd21f59009673400d671e9fc610e7ab0295b834ece"
+    },
+    {
+      "source": "P0_006A_SHA256SUMS",
+      "destination": "docs/reports/cleanup-001/evidence/prototype/P0_006A_SHA256SUMS",
+      "source_sha256": "4216d203eba065d9e89996030e690d0e5c8e070bea8ce9bdbd99efae807bf268",
+      "destination_sha256": "4216d203eba065d9e89996030e690d0e5c8e070bea8ce9bdbd99efae807bf268"
+    }
+  ]
+}

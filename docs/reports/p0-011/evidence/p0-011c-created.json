@@ -1,0 +1,26 @@
+{
+  "rows": [
+    {
+      "isAdmin": true,
+      "teamId": "f2242b66-2139-80fc-8009-0a0fb41b2fce",
+      "name": "P0-011C Project 1796289236080",
+      "organizationName": "P0-011C Org 1796289236080",
+      "isOwner": true,
+      "modifiedAt": "2026-12-03T09:13:56.368734Z",
+      "organizationId": "c03b79f7-df1c-800c-8009-0a0fbc287bea",
+      "canEdit": true,
+      "id": "c03b79f7-df1c-800c-8009-0a0fbc4db494",
+      "fileCount": 1
+    }
+  ],
+  "grantRows": [
+    {
+      "profileId": "f2242b66-2139-80fc-8009-0a0fb404570a",
+      "fullname": "C User A",
+      "role": "project-owner",
+      "isOwner": true,
+      "isAdmin": true,
+      "canEdit": true
+    }
+  ]
+}

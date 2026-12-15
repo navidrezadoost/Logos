@@ -1,0 +1,9 @@
+{
+  "label": "before-q3",
+  "test": "F2T1-03 Space activates exactly once and opens the file",
+  "result": "FAILED",
+  "expectedOutcome": "opened",
+  "receivedOutcome": "timeout",
+  "mechanism": "pre-F2 on-key-down calls stop_propagation unconditionally and navigates only on kbd/enter?. Space (\" \") does not match enter?, so the card does not activate.",
+  "note": "get-file count cannot be recorded because navigation never happens; the assertion fails before evidence write."
+}

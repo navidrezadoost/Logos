@@ -1,0 +1,40 @@
+{
+  "orgId": "c0145823-d566-8159-8009-093de16dc3b4",
+  "projectId": "c0145823-d566-8159-8009-093de16f3ba9",
+  "fileId": "c0145823-d566-8159-8009-093de1702b78",
+  "teamId": "a0cdefe2-ed34-8031-8009-093612e13d32",
+  "ev": {
+    "teamId": "a0cdefe2-ed34-8031-8009-093612e13d32",
+    "createOrg": {
+      "status": 200,
+      "id": "c0145823-d566-8159-8009-093de16dc3b4"
+    },
+    "createOrgProject": {
+      "status": 200,
+      "id": "c0145823-d566-8159-8009-093de16f3ba9",
+      "organizationId": "c0145823-d566-8159-8009-093de16dc3b4"
+    },
+    "createFile": {
+      "status": 200,
+      "id": "c0145823-d566-8159-8009-093de1702b78"
+    },
+    "A.allProjectsHasProject": true,
+    "A.getFile": 200,
+    "A.workspaceViewport": true,
+    "teamMembership.inserted": true,
+    "B.teamMember.getTeam": 200,
+    "B.beforeGrant.getFile": 404,
+    "B.beforeGrant.getProjectsHasOrgProject": false,
+    "B.beforeGrant.allProjectsHasProject": false,
+    "B.beforeGrant.workspaceViewport": false,
+    "grant.inserted": true,
+    "B.afterGrant.getFile": 200,
+    "B.afterGrant.getProjectsHasOrgProject": true,
+    "B.afterGrant.allProjectsHasProject": true,
+    "B.afterGrant.workspaceViewport": true,
+    "grant.revoked": true,
+    "B.afterRevoke.getFile": 404,
+    "B.afterRevoke.getProjectsHasOrgProject": false,
+    "B.afterRevoke.workspaceViewport": false
+  }
+}

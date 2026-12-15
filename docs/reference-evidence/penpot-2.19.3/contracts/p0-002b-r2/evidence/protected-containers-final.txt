@@ -1,0 +1,15 @@
+logos-penpot-reference-p0-002b-r2-backend Up 22 minutes (healthy)
+logos-penpot-reference-p0-002b-r2-postgres Up 31 minutes (healthy)
+logos-penpot-reference-p0-002b-r2-valkey Up 31 minutes (healthy)
+logos-penpot-reference-p0-r1-main Up 3 hours
+logos-penpot-reference-p0-r1-valkey-1 Up 4 hours
+logos-penpot-reference-p0-r1-mailer-1 Up 4 hours (healthy)
+logos-penpot-reference-p0-r1-postgres-1 Up 4 hours (healthy)
+logos-penpot-reference-p0-r1-rustfs-1 Up 4 hours (healthy)
+logos-penpot-reference-p0-r1-ldap-1 Up 4 hours
+logos-penpot-reference-p0-main Up 4 hours
+logos-penpot-reference-p0-rustfs-1 Up 5 hours (healthy)
+logos-penpot-reference-p0-valkey-1 Up 5 hours
+logos-penpot-reference-p0-postgres-1 Up 5 hours (healthy)
+logos-penpot-reference-p0-mailer-1 Up 5 hours (healthy)
+logos-penpot-reference-p0-ldap-1 Up 5 hours

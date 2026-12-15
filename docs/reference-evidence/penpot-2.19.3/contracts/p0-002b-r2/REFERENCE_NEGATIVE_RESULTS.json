@@ -1,0 +1,59 @@
+{
+  "duplicate": {
+    "first_response_revn": 2,
+    "first_status": 200,
+    "persisted_x": 44.0,
+    "same_request_session": true,
+    "second_response_revn": 3,
+    "second_status": 200
+  },
+  "file_id": "77796a34-887e-817a-8008-f97a842dda05",
+  "fixture_id": "R2-STALE-DUPLICATE",
+  "revisions": {
+    "after-add": 0,
+    "after-duplicate": 4,
+    "after-outsider-attempt": 5,
+    "after-stale": 2,
+    "after-unknown-reference": 5,
+    "initial": 0
+  },
+  "source_commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+  "stale": {
+    "lagged_changes": [
+      {
+        "change_types": [
+          "add-obj"
+        ],
+        "revn": 1,
+        "session_id": "1574bbf8-f2a4-4127-ac45-1b0c7d4968c4"
+      },
+      {
+        "change_types": [
+          "mod-obj"
+        ],
+        "revn": 2,
+        "session_id": "ebde94f6-c543-40fa-b098-df5c6a881a17"
+      }
+    ],
+    "persisted_x": 44.0,
+    "request_revn": 0,
+    "response_revn": 1,
+    "status": 200
+  },
+  "unauthorized_mutation": {
+    "error": {
+      "code": "object-not-found",
+      "hint": "not found",
+      "type": "not-found"
+    },
+    "persisted_x": 44.0,
+    "second_identity_used": true,
+    "status": 404
+  },
+  "unknown_shape_reference": {
+    "object_created": false,
+    "response_revn": 4,
+    "shape_id": "a7512b7a-62dc-4a81-b9c8-17d1d514b5bc",
+    "status": 200
+  }
+}

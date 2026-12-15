@@ -1,0 +1,845 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "ds/_borders.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/_utils.scss" as *;
+@use "ds/spacing.scss" as *;
+@use "ds/typography.scss" as t;
+@use "ds/z-index.scss" as *;
+
+// ─── VARIABLES ─────────────────────────────────
+
+$bp-max-1366: "(max-width: 1366px)";
+$thumbnail-default-width: $sz-252;
+$thumbnail-default-height: px2rem(168);
+
+// ─── DASHBOARD GRID ────────────────────────────
+
+.dashboard-grid {
+  @include t.use-typography("body-medium");
+
+  block-size: 100%;
+  overflow: hidden auto;
+  padding: 0 var(--sp-l) var(--sp-l);
+}
+
+// ─── GRID ROW ──────────────────────────────────
+
+.grid-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(var(--sp-m) + var(--thumbnail-width, #{$thumbnail-default-width}));
+  inline-size: 100%;
+  gap: var(--sp-xxl);
+
+  &.list-view {
+    display: flex;
+    flex-direction: column;
+    grid-auto-flow: initial;
+    grid-auto-columns: initial;
+    gap: var(--sp-s);
+    padding: var(--sp-s) 0;
+    inline-size: 100%;
+  }
+}
+
+// ─── CARD VIEW: GRID ITEM ─────────────────────
+
+.grid-item {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  margin: var(--sp-m) 0;
+  position: relative;
+  text-align: center;
+
+  &.is-dragged {
+    border-radius: $br-4;
+    outline: $br-4 solid var(--color-accent-primary);
+    text-align: initial;
+    inline-size: calc(var(--thumbnail-width) + var(--sp-m));
+    block-size: var(--thumbnail-height, #{$thumbnail-default-height});
+  }
+}
+
+.grid-item-info {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  max-inline-size: var(--thumbnail-width, #{$thumbnail-default-width});
+}
+
+.grid-item-meta {
+  @include t.use-typography("body-small");
+
+  display: grid;
+  padding: var(--sp-s);
+  text-align: left;
+  inline-size: 100%;
+}
+
+.grid-item-title {
+  @include t.use-typography("body-large");
+
+  border: $b-1 solid transparent;
+  color: var(--color-foreground-primary);
+  line-height: 1.92;
+  block-size: $sz-28;
+  max-inline-size: px2rem(260);
+  overflow: hidden;
+  padding: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  inline-size: 100%;
+
+  @media #{$bp-max-1366} {
+    max-inline-size: px2rem(232);
+  }
+}
+
+.grid-item-date {
+  @include t.use-typography("body-small");
+
+  color: var(--color-foreground-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  inline-size: 100%;
+  white-space: nowrap;
+  max-inline-size: px2rem(260);
+
+  &::first-letter {
+    text-transform: capitalize;
+  }
+
+  @media #{$bp-max-1366} {
+    max-inline-size: px2rem(232);
+  }
+}
+
+.grid-item-badge {
+  color: var(--color-background-secondary);
+  background-color: var(--color-accent-primary);
+  border: none;
+  border-radius: $br-6;
+  position: absolute;
+  inset-block-start: var(--sp-m);
+  inset-inline-end: var(--sp-m);
+  block-size: $sz-32;
+  inline-size: $sz-32;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-item-thumbnail {
+  border-radius: $br-8;
+  block-size: var(--thumbnail-height, #{$thumbnail-default-height});
+  inline-size: var(--thumbnail-width, #{$thumbnail-default-width});
+  overflow: hidden;
+  position: relative;
+  text-align: initial;
+  background-size: cover;
+
+  &.is-deleted {
+    opacity: 0.5;
+  }
+}
+
+.grid-item-thumbnail-image {
+  object-fit: contain;
+  block-size: auto;
+  inline-size: 100%;
+}
+
+// ─── CARD VIEW: PROJECT THUMBNAIL ──────────────
+
+.project-thumbnail {
+  background-color: transparent;
+  border-radius: $br-8;
+  padding-block-start: $sz-6;
+
+  &.library-item {
+    block-size: px2rem(612);
+  }
+
+  &:hover,
+  &:focus,
+  &:focus-within {
+    background-color: var(--color-background-tertiary);
+
+    .project-thumbnail-actions {
+      opacity: 1;
+    }
+  }
+
+  .is-selected .grid-item-thumbnail {
+    outline: px2rem(4) solid var(--color-accent-tertiary);
+  }
+}
+
+.grid-item-button {
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0 px2rem(6);
+}
+
+.project-thumbnail-actions {
+  display: flex;
+  align-self: end;
+  justify-content: center;
+  block-size: $sz-32;
+  inline-size: $sz-32;
+  margin-block-end: var(--sp-s);
+  opacity: 0;
+
+  &.is-force-display {
+    opacity: 1;
+  }
+}
+
+// ─── LIST VIEW ─────────────────────────────────
+
+.list-item {
+  align-items: stretch;
+  flex-direction: row;
+  margin: 0;
+  text-align: initial;
+  inline-size: 100%;
+
+  // Reuse the grid options menu, but neutralize the card-oriented offsets so
+  // it sits inline at the end of the row.
+  .project-thumbnail-actions {
+    flex: 0 0 auto;
+    align-self: center;
+    block-size: auto;
+    inline-size: auto;
+    opacity: 1;
+    margin: 0;
+  }
+}
+
+.list-item-dragged {
+  border-radius: $br-8;
+  block-size: $sz-48;
+  outline: $br-4 solid var(--color-accent-primary);
+  outline-offset: -$br-4;
+  inline-size: 100%;
+}
+
+.list-item-row {
+  align-items: center;
+  border-radius: $br-8;
+  border: $b-1 solid var(--color-background-quaternary);
+  display: flex;
+  gap: var(--sp-m);
+  padding: var(--sp-s) var(--sp-m);
+  inline-size: 100%;
+
+  &:hover,
+  &:focus,
+  &:focus-within {
+    background-color: var(--color-background-tertiary);
+  }
+
+  &.is-selected {
+    background-color: var(--color-background-tertiary);
+    outline: $b-2 solid var(--color-accent-tertiary);
+  }
+}
+
+.list-item-name {
+  @include t.use-typography("body-medium");
+
+  color: var(--color-foreground-primary);
+  flex: 0 1 auto;
+  margin: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-item-badge {
+  align-items: center;
+  color: var(--color-background-secondary);
+  background-color: var(--color-accent-primary);
+  border-radius: $br-6;
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  block-size: $sz-24;
+  inline-size: $sz-24;
+}
+
+.list-item-date {
+  @include t.use-typography("body-small");
+
+  color: var(--color-foreground-secondary);
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  white-space: nowrap;
+
+  &::first-letter {
+    text-transform: capitalize;
+  }
+}
+
+// ─── LIBRARY ───────────────────────────────────
+
+.library-thumbnail {
+  border-radius: $br-8;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-background-tertiary);
+  display: flex;
+  flex-direction: column;
+  block-size: 90%;
+  justify-content: flex-start;
+  max-block-size: px2rem(580);
+  padding: var(--sp-xxxl);
+}
+
+.library-num-assets {
+  color: var(--color-foreground-secondary);
+}
+
+.library-name-block {
+  color: var(--color-foreground-secondary);
+  inline-size: calc(100% - var(--sp-xxl) - var(--sp-s));
+  text-align: left;
+}
+
+.library-item-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-asset-section {
+  @include t.use-typography("body-small");
+
+  color: var(--color-foreground-secondary);
+
+  &:not(:first-child) {
+    margin-block-start: var(--sp-l);
+  }
+}
+
+.library-asset-item {
+  @include t.use-typography("body-small");
+
+  display: flex;
+  align-items: center;
+  border-radius: $br-4;
+  border: $b-1 solid transparent;
+  color: var(--color-foreground-primary);
+  margin-block-start: var(--sp-xs);
+  padding: var(--sp-xxs);
+  position: relative;
+}
+
+.library-asset-title {
+  @include t.use-typography("body-small");
+
+  display: flex;
+  text-transform: uppercase;
+}
+
+.library-asset-icon {
+  background-color: var(--color-canvas);
+  border-radius: $br-4;
+  border: $b-2 solid transparent;
+  margin-inline-end: var(--sp-s);
+  block-size: $sz-24;
+  inline-size: $sz-24;
+}
+
+.library-color-name {
+  color: var(--color-foreground-primary);
+}
+
+.library-color-value {
+  color: var(--color-foreground-secondary);
+  margin-inline-start: var(--sp-xs);
+  text-transform: uppercase;
+}
+
+.library-color-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-s);
+}
+
+.library-typography-sample {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  block-size: px2rem(20);
+  line-height: 1;
+  margin-inline-end: var(--sp-xs);
+  inline-size: px2rem(20);
+  overflow: hidden;
+}
+
+// ─── MISC ──────────────────────────────────────
+
+.drag-counter {
+  @include t.use-typography("body-large");
+
+  position: absolute;
+  inset-block-start: var(--sp-xs);
+  inset-inline-start: var(--sp-xs);
+  inline-size: $sz-32;
+  block-size: $sz-32;
+  background-color: var(--color-accent-tertiary);
+  border-radius: $br-circle;
+  color: var(--color-background-secondary);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.grid-loader {
+  --icon-width: calc(var(--thumbnail-width, #{$thumbnail-default-width}) * 0.25);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-thumbnail:not(.library-item) {
+  --logos-ui-card-hover: #383e70;
+
+  background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+}
+
+:global([data-logos-appearance="aurora"]) .project-thumbnail:not(.library-item):hover,
+:global([data-logos-appearance="aurora"]) .project-thumbnail:not(.library-item):focus,
+:global([data-logos-appearance="aurora"]) .project-thumbnail:not(.library-item):focus-within {
+  background-color: var(--logos-ui-card-hover, var(--color-background-tertiary));
+}
+
+:global([data-logos-appearance="aurora"])
+  .project-thumbnail:not(.library-item):has(.grid-item-button.is-selected) {
+  background-color: var(--logos-ui-card-hover, transparent);
+}
+
+/* stylelint-disable selector-max-compound-selectors */
+:global(body.default) [data-logos-appearance="aurora"] .project-thumbnail.library-item {
+  align-items: stretch;
+  background-color: var(--logos-ui-surface, var(--color-background-tertiary));
+  border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: $br-12;
+  block-size: auto;
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin: 0;
+  min-inline-size: 0;
+  padding: var(--sp-s);
+  text-align: start;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-thumbnail.library-item:hover,
+:global(body.default) [data-logos-appearance="aurora"] .project-thumbnail.library-item:focus-within {
+  background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+  border-color: var(--logos-ui-muted, var(--color-accent-primary));
+  box-shadow: 0 0 $b-1 var(--logos-ui-border, var(--color-background-quaternary));
+}
+
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  .project-thumbnail.library-item:has(.grid-item-button.is-selected) {
+  border-color: var(--logos-ui-muted, var(--color-accent-primary));
+  box-shadow: inset 0 0 0 $b-1 var(--logos-ui-muted, var(--color-accent-primary));
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-button {
+  block-size: auto;
+  border-radius: $br-8;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  outline-offset: 2px;
+  padding: 0;
+  text-align: start;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-button:focus-visible {
+  outline: $b-2 solid var(--logos-ui-muted, var(--color-accent-primary));
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-thumbnail {
+  background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+  border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: $br-8;
+  box-sizing: border-box;
+  block-size: auto;
+  inline-size: 100%;
+  justify-content: flex-start;
+  max-block-size: none;
+  min-inline-size: 0;
+  overflow: hidden;
+  padding: var(--sp-l);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-info {
+  grid-template-columns: minmax(0, 1fr);
+  inline-size: 100%;
+  max-inline-size: none;
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-meta {
+  gap: var(--sp-xs);
+  max-inline-size: none;
+  min-inline-size: 0;
+  padding: var(--sp-m) $sz-40 var(--sp-s) var(--sp-xs);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-title {
+  @include t.use-typography("title-medium");
+
+  block-size: auto;
+  color: var(--logos-ui-text, var(--color-foreground-primary));
+  line-height: 1.3;
+  max-inline-size: none;
+  min-inline-size: 0;
+  font-weight: 600;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-date {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  max-inline-size: none;
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-num-assets,
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-color-value {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-asset-section {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  min-inline-size: 0;
+
+  &:not(:first-child) {
+    margin-block-start: var(--sp-m);
+  }
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-asset-title {
+  align-items: baseline;
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  gap: var(--sp-xxs);
+  letter-spacing: 0.04em;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-asset-item {
+  background-color: var(--logos-ui-surface, var(--color-background-tertiary));
+  border-color: var(--logos-ui-border, var(--color-background-quaternary));
+  gap: var(--sp-s);
+  margin-block-start: var(--sp-xs);
+  min-inline-size: 0;
+  padding: var(--sp-xs);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-asset-icon {
+  background-color: var(--logos-ui-shell, var(--color-canvas));
+  border-color: var(--logos-ui-border, var(--color-background-quaternary));
+  box-sizing: border-box;
+  flex: 0 0 $sz-24;
+  margin: 0;
+  overflow: hidden;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-name-block,
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-color-name {
+  color: var(--logos-ui-text, var(--color-foreground-primary));
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-name-block {
+  flex: 1 1 auto;
+  inline-size: auto;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-color-item {
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .library-typography-sample {
+  background-color: var(--logos-ui-shell, var(--color-canvas));
+  border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: $br-4;
+  box-sizing: border-box;
+  flex: 0 0 $sz-24;
+  block-size: $sz-24;
+  inline-size: $sz-24;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .library-item .project-thumbnail-actions {
+  block-size: $sz-32;
+  inline-size: $sz-32;
+  inset-block-end: var(--sp-s);
+  inset-inline-end: var(--sp-s);
+  margin: 0;
+  opacity: 1;
+  position: absolute;
+}
+
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  .library-item
+  .project-thumbnail-actions
+  [class*="icon-button"] {
+  --button-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  --button-hover-bg-color: var(--logos-ui-surface, var(--color-background-tertiary));
+  --button-hover-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+  --button-active-bg-color: var(--logos-ui-raised, var(--color-background-quaternary));
+  --button-active-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+  --button-focus-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+  --button-focus-inner-ring-color: transparent;
+  --button-focus-outer-ring-color: var(--logos-ui-muted, var(--color-accent-primary));
+}
+
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  .library-item
+  .project-thumbnail-actions
+  [class*="icon-button"]:focus-visible {
+  outline: $b-2 solid var(--logos-ui-muted, var(--color-accent-primary));
+  outline-offset: 2px;
+}
+
+@media (width <= 720px) {
+  :global(body.default) [data-logos-appearance="aurora"] .library-item .library-thumbnail {
+    padding: var(--sp-s);
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] .library-item .grid-item-meta {
+    padding-inline-end: var(--sp-xxl);
+  }
+}
+/* stylelint-enable selector-max-compound-selectors */
+
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .grid-item-title,
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-name {
+  color: var(--logos-ui-text, var(--color-foreground-primary));
+}
+
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .grid-item-date,
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-date {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+}
+
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-row {
+  border-color: var(--logos-ui-border, var(--color-background-quaternary));
+}
+
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-row:hover,
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-row:focus,
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-row:focus-within {
+  background-color: var(--logos-ui-card-hover, var(--color-background-tertiary));
+}
+
+:global([data-logos-appearance="aurora"]) .grid-item:not(.library-item) .list-item-row.is-selected {
+  background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .aurora-file-grid-row {
+  align-items: stretch;
+  grid-auto-columns: initial;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, px2rem(220)), min(100%, px2rem(320))));
+  gap: var(--sp-xxl);
+  justify-content: start;
+}
+
+@media (width <= 960px) {
+  :global(body.default) [data-logos-appearance="aurora"] .aurora-file-grid-row {
+    gap: var(--sp-l);
+  }
+}
+
+@media (width <= 720px) {
+  :global(body.default) [data-logos-appearance="aurora"] .aurora-file-grid-row {
+    gap: var(--sp-s);
+  }
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .aurora-file-card {
+  align-items: stretch;
+  background-color: var(--logos-ui-surface, var(--color-background-tertiary));
+  border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: px2rem(12);
+  box-sizing: border-box;
+  container-type: inline-size;
+  margin: 0;
+  min-inline-size: 0;
+  padding: var(--sp-s);
+  position: relative;
+  text-align: start;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+
+  &:hover,
+  &:focus-within {
+    background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    border-color: var(--logos-ui-muted, var(--color-accent-primary));
+    box-shadow: 0 0 $b-1 var(--logos-ui-border, var(--color-background-quaternary));
+  }
+
+  &:has(.grid-item-button.is-selected) {
+    background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    border-color: var(--logos-ui-muted, var(--color-accent-primary));
+    box-shadow: inset 0 0 0 $b-1 var(--logos-ui-muted, var(--color-accent-primary));
+  }
+
+  .grid-item-button {
+    block-size: auto;
+    border-radius: px2rem(8);
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    min-inline-size: 0;
+    outline-offset: px2rem(2);
+    padding: 0;
+    position: relative;
+    text-align: start;
+  }
+
+  .grid-item-button:focus-visible {
+    outline: px2rem(2) solid var(--logos-ui-muted, var(--color-accent-primary));
+  }
+
+  .grid-item-thumbnail {
+    aspect-ratio: 3 / 2;
+    background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+    border-radius: $br-6;
+    box-sizing: border-box;
+    block-size: auto;
+    inline-size: 100%;
+  }
+
+  .grid-item-info {
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: 100%;
+    max-inline-size: none;
+    min-inline-size: 0;
+  }
+
+  .grid-item-meta {
+    gap: var(--sp-xs);
+    max-inline-size: none;
+    min-inline-size: 0;
+    padding: var(--sp-m) $sz-40 var(--sp-s) var(--sp-s);
+  }
+
+  .grid-item-title {
+    block-size: auto;
+    font-weight: 600;
+    line-height: 1.4;
+    max-inline-size: none;
+    min-inline-size: 0;
+  }
+
+  .grid-item-date {
+    max-inline-size: none;
+  }
+
+  .project-thumbnail-actions [class*="icon-button"] {
+    --button-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+    --button-hover-bg-color: var(--logos-ui-surface, var(--color-background-tertiary));
+    --button-hover-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+    --button-active-bg-color: var(--logos-ui-raised, var(--color-background-quaternary));
+    --button-active-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+    --button-focus-fg-color: var(--logos-ui-text, var(--color-foreground-primary));
+    --button-focus-inner-ring-color: transparent;
+    --button-focus-outer-ring-color: var(--logos-ui-muted, var(--color-accent-primary));
+  }
+
+  .project-thumbnail-actions {
+    block-size: $sz-32;
+    inline-size: $sz-32;
+    inset-block-end: var(--sp-s);
+    inset-inline-end: var(--sp-s);
+    margin: 0;
+    opacity: 1;
+    position: absolute;
+  }
+}
+
+// When the content column is narrow (the fixed 296px sidebar leaves little
+// room at small viewports), the file card must shrink its inner content to the
+// available card width instead of overflowing. The card is an inline-size
+// container, so this keys off the card width, not the viewport. Below 8rem the
+// inline-end reserve meant for the floating action button no longer fits; drop
+// it and tighten padding so the title/date truncate cleanly with ellipsis.
+/* stylelint-disable selector-max-compound-selectors */
+@container (max-width: 8rem) {
+  :global(body.default) [data-logos-appearance="aurora"] .aurora-file-card .grid-item-meta {
+    padding: var(--sp-s) var(--sp-xs);
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] .aurora-file-card .grid-item-title,
+  :global(body.default) [data-logos-appearance="aurora"] .aurora-file-card .grid-item-date {
+    max-inline-size: none;
+  }
+
+  // The action button would sit on top of truncated text at this size; move it
+  // out of the content flow so it never forces the meta box wider.
+  :global(body.default) [data-logos-appearance="aurora"] .aurora-file-card .project-thumbnail-actions {
+    inset-block-end: 0;
+    inset-inline-end: 0;
+  }
+}
+/* stylelint-enable selector-max-compound-selectors */
+
+// These list selectors are scoped to the dashboard root for project files and Drafts.
+/* stylelint-disable selector-max-specificity */
+:global(body.default)
+  [data-logos-appearance="aurora"]:has(
+    :is([data-logos-dashboard-page-breadcrumb], [id="dashboard-drafts-title"])
+  ) {
+  .grid-row.list-view {
+    gap: var(--sp-s);
+    padding-block: var(--sp-l);
+  }
+
+  .list-item-row {
+    background-color: var(--logos-ui-surface, var(--color-background-tertiary));
+    border-color: var(--logos-ui-border, var(--color-background-quaternary));
+    min-block-size: $sz-48;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .list-item-row:hover,
+  .list-item-row:focus-within {
+    background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    border-color: var(--logos-ui-muted, var(--color-accent-primary));
+  }
+
+  .list-item-row.is-selected {
+    background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+    border-color: var(--logos-ui-muted, var(--color-accent-primary));
+    box-shadow: inset 0 0 0 $b-1 var(--logos-ui-muted, var(--color-accent-primary));
+  }
+
+  .list-item-row:focus-visible {
+    outline: $b-2 solid var(--logos-ui-muted, var(--color-accent-primary));
+    outline-offset: 2px;
+  }
+}
+/* stylelint-enable selector-max-specificity */

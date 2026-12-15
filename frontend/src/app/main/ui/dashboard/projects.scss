@@ -1,0 +1,443 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "common/refactor/common-dashboard";
+@use "ds/typography.scss" as t;
+@use "ds/_borders.scss" as *;
+@use "ds/spacing.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/z-index.scss" as *;
+@use "ds/mixins.scss" as *;
+@use "ds/_utils.scss" as *;
+
+.dashboard-container {
+  flex: 1 0 0;
+  inline-size: 100%;
+  margin-inline-end: var(--sp-l);
+  border-block-start: $b-1 solid var(--panel-border-color);
+  overflow-y: auto;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-container {
+  border-block-start-color: var(--logos-ui-border, var(--panel-border-color));
+}
+
+:global([data-logos-appearance="aurora"]) .dashboard-container {
+  block-size: auto;
+  overflow: visible;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .projects-container {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dashboard-projects {
+  user-select: none;
+  block-size: calc(100vh - px2rem(80));
+}
+
+.dashboard-shared {
+  inline-size: calc(100vw - px2rem(320));
+  margin-inline-end: px2rem(52);
+}
+
+.dashboard-project-row {
+  --actions-opacity: 0;
+
+  margin-block-end: var(--sp-xxl);
+  position: relative;
+
+  &:hover,
+  &:has(:focus-visible) {
+    --actions-opacity: 1;
+  }
+}
+
+.pinned-project {
+  --actions-opacity: 1;
+}
+
+// Set while either the "..." menu or the title's right-click menu is open —
+// its popover can portal outside .dashboard-project-row, so :hover/:focus-
+// within alone stop applying the moment the pointer leaves the row, even
+// though the menu itself is still open.
+.is-force-display {
+  --actions-opacity: 1;
+}
+
+.projects-container {
+  display: grid;
+  grid-auto-rows: min-content;
+}
+
+.project-cards {
+  display: contents;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-container {
+  container-type: inline-size;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-cards {
+  display: grid;
+  gap: var(--sp-xxl);
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--sp-l);
+}
+
+@container (min-width: 54rem) {
+  :global(body.default) [data-logos-appearance="aurora"] .project-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 36rem) and (max-width: calc(54rem - 1px)) {
+  :global(body.default) [data-logos-appearance="aurora"] .project-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row {
+  --actions-opacity: 1;
+
+  background-color: var(--logos-ui-raised, var(--color-background-tertiary));
+  border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: $br-12;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-m);
+  margin: 0;
+  min-inline-size: 0;
+  padding: var(--sp-l);
+}
+
+.project-preview {
+  display: none;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-preview {
+  aspect-ratio: 1;
+  background-color: var(--logos-ui-shell, var(--color-background-secondary));
+  border: $b-1 solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: $br-8;
+  display: grid;
+  inline-size: $sz-48;
+  block-size: $sz-48;
+  margin: 0;
+  overflow: hidden;
+  place-items: center;
+}
+
+.project-preview-placeholder {
+  color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  display: grid;
+  inline-size: 100%;
+  place-items: center;
+}
+
+.project-preview-placeholder svg {
+  block-size: $sz-32;
+  inline-size: $sz-32;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row:has(.project-preview) {
+  grid-template-columns: px2rem(80) minmax(0, 1fr);
+}
+
+/* stylelint-disable selector-max-compound-selectors */
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  .dashboard-project-row:has(.project-preview)
+  > .project {
+  align-self: center;
+  min-inline-size: 0;
+}
+/* stylelint-enable selector-max-compound-selectors */
+
+:global(body.default) [data-logos-appearance="aurora"] .project-preview {
+  inline-size: px2rem(80);
+  block-size: px2rem(80);
+}
+
+@container (max-width: 8rem) {
+  :global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row:has(.project-preview) {
+    grid-template-columns: $sz-48 minmax(0, 1fr);
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] .project-preview {
+    inline-size: $sz-48;
+    block-size: $sz-48;
+  }
+}
+
+/* stylelint-disable selector-max-compound-selectors, selector-max-type */
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row > .project,
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row > .grid-container {
+  grid-column: 1 / -1;
+}
+
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  .dashboard-project-row:has(.project-preview)
+  > .project {
+  grid-column: 2;
+}
+
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  .dashboard-project-row
+  .grid-container
+  li[class*="project-thumbnail"]
+  [class*="grid-item-thumbnail"] {
+  background: transparent;
+  border-color: var(--logos-ui-border, var(--color-background-quaternary));
+}
+/* stylelint-enable selector-max-compound-selectors, selector-max-type */
+
+:global(body.default) [data-logos-appearance="aurora"] .project {
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  inline-size: 100%;
+  margin: 0;
+  max-block-size: none;
+  padding: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-name-wrapper {
+  align-items: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-s);
+  inline-size: 100%;
+  margin: 0;
+  min-block-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-name {
+  @include t.use-typography("title-medium");
+
+  block-size: auto;
+  inline-size: 100%;
+  line-height: 1.2;
+  margin: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .info-wrapper {
+  align-items: center;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: var(--sp-s) var(--sp-m);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .info,
+:global(body.default) [data-logos-appearance="aurora"] .recent-files-row-title-info {
+  @include t.use-typography("body-small");
+
+  color: var(--logos-ui-muted, var(--title-foreground-color));
+  display: inline;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-actions {
+  gap: var(--sp-s);
+  margin-inline-start: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .grid-container {
+  flex: 1 1 auto;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row:hover,
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-project-row:has(:focus-visible) {
+  border-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+}
+
+.project {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-s);
+  inline-size: 99%;
+  max-block-size: $sz-40;
+  padding: var(--sp-s) var(--sp-s) var(--sp-s) var(--sp-l);
+  margin-block-start: var(--sp-l);
+  border-radius: $br-4;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project {
+  background-color: var(--logos-ui-raised, transparent);
+  border-radius: $br-8;
+  box-shadow: var(--logos-ui-shadow, none);
+}
+
+.project-name-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-block-size: $sz-32;
+  margin-inline-start: var(--sp-s);
+}
+
+.project-name {
+  @include text-ellipsis;
+  @include t.use-typography("body-large");
+
+  color: var(--title-foreground-color-hover);
+  cursor: pointer;
+  block-size: $sz-16;
+  line-height: 0.8;
+  margin-inline-end: var(--sp-m);
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .project-name {
+  color: var(--logos-ui-text, var(--title-foreground-color-hover));
+}
+
+.info-wrapper {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--sp-s);
+}
+
+.info,
+.recent-files-row-title-info {
+  @include t.use-typography("body-medium");
+
+  color: var(--title-foreground-color);
+
+  @media (width <= 760px) {
+    display: none;
+  }
+}
+
+:global([data-logos-appearance="aurora"]) .dashboard-project-row .info,
+:global([data-logos-appearance="aurora"]) .recent-files-row-title-info {
+  color: var(--logos-ui-muted, var(--title-foreground-color));
+}
+
+:global([data-logos-appearance="aurora"]) .dashboard-project-row:hover .project,
+:global([data-logos-appearance="aurora"]) .dashboard-project-row:has(:focus-visible) .project {
+  background-color: transparent;
+}
+
+.project-actions {
+  display: flex;
+  opacity: var(--actions-opacity);
+  margin-inline-start: var(--sp-xxxl);
+  gap: var(--sp-l);
+}
+
+:global([data-logos-appearance="aurora"]) .project-actions [class*="icon-button"] {
+  --button-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  --button-hover-bg-color: var(--logos-ui-raised, var(--color-background-tertiary));
+  --button-hover-fg-color: var(--logos-ui-text, var(--color-accent-primary));
+  --button-active-bg-color: var(--logos-ui-raised, var(--color-background-quaternary));
+  --button-active-fg-color: var(--logos-ui-text, var(--color-accent-primary));
+  --button-focus-fg-color: var(--logos-ui-muted, var(--color-foreground-secondary));
+  --button-focus-inner-ring-color: var(--logos-ui-muted, transparent);
+  --button-focus-outer-ring-color: var(--logos-ui-muted, var(--color-accent-primary));
+  --button-disabled-fg-color: var(--logos-ui-muted, var(--color-accent-primary-muted));
+}
+
+:global(body.default .logos-aurora-dashboard-menu) {
+  color: #f7f8ff;
+  background-color: #2a2f58;
+  border-color: #40466f;
+  box-shadow: 0 12px 32px rgb(10 12 35 / 0.2);
+
+  [data-hovered],
+  [data-focused] {
+    background-color: #2e325c;
+    color: #f7f8ff;
+  }
+
+  [data-focus-visible],
+  :focus-visible {
+    background-color: #2e325c;
+    outline: 2px solid #c3cce9;
+    outline-offset: -2px;
+  }
+
+  [data-disabled] {
+    color: #969fbe;
+    cursor: not-allowed;
+  }
+
+  [role="separator"] {
+    background-color: #40466f;
+  }
+
+  [data-testid="project-delete"] {
+    color: #ff8fa3;
+  }
+
+  [data-testid="project-delete"][data-hovered],
+  [data-testid="project-delete"][data-focused] {
+    background-color: #2e325c;
+    color: #ff8fa3;
+  }
+}
+
+.grid-container {
+  inline-size: 100%;
+  padding: 0 var(--sp-xs);
+}
+
+.placeholder-placement {
+  margin: var(--sp-l) var(--sp-xxxl);
+}
+
+.show-more {
+  --show-more-color: var(--button-secondary-foreground-color-rest);
+
+  @include t.use-typography("body-medium");
+
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  border: none;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--sp-m);
+  color: var(--show-more-color);
+  white-space: nowrap;
+
+  &:hover {
+    --show-more-color: var(--button-secondary-foreground-color-active);
+  }
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .show-more {
+  --show-more-color: var(--logos-ui-muted, var(--button-secondary-foreground-color-rest));
+
+  &:hover,
+  &:focus-visible {
+    --show-more-color: var(--logos-ui-text, var(--color-foreground-primary));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--logos-ui-muted, var(--color-accent-primary));
+    outline-offset: 2px;
+  }
+}

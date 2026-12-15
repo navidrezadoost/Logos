@@ -1,0 +1,51 @@
+{
+  "operation": "LOGOS-CLEANUP-001",
+  "removed": [
+    {
+      "id": "7193f63e756e54b7f8525bc1b14622947fadc486cd046b80e8d6a7723129112c",
+      "name": "logos-penpot-reference-p0-main",
+      "image": "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013",
+      "compose_project": "logos-penpot-reference-p0",
+      "pre_removal_status": "Exited (137); OOMKilled=false",
+      "pre_removal_writable_layer_bytes": 834023397,
+      "mounts_preserved": [
+        "logos-penpot-reference-p0-user-data -> /home/penpot",
+        "/tmp/logos-penpot-reference-p0/source -> /home/penpot/penpot (read/write bind)"
+      ],
+      "result": "Removed by exact ID without force; absent in post-removal docker ps -a"
+    },
+    {
+      "id": "3842c81f6b287aafc1000463c034a661955882bea49020da557d1e44d937d6c4",
+      "name": "logos-penpot-reference-p0-r1-main",
+      "image": "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013",
+      "compose_project": "logos-penpot-reference-p0-r1",
+      "pre_removal_status": "Exited (137); OOMKilled=false",
+      "pre_removal_writable_layer_bytes": 1492325576,
+      "mounts_preserved": [
+        "logos-penpot-reference-p0-r1-user-data -> /home/penpot",
+        "/tmp/logos-penpot-reference-p0-r1/source -> /home/penpot/penpot (read/write bind; protected source retained)"
+      ],
+      "result": "Removed by exact ID without force; absent in post-removal docker ps -a"
+    }
+  ],
+  "preserved": {
+    "volumes": [
+      "logos-penpot-reference-p0-user-data",
+      "logos-penpot-reference-p0-r1-user-data"
+    ],
+    "networks": [
+      "logos-penpot-reference-p0-net",
+      "logos-penpot-reference-p0-r1-net",
+      "logos-penpot-reference-p0-002b-r2-net"
+    ],
+    "images": [
+      "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013",
+      "postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+      "valkey/valkey@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2"
+    ]
+  },
+  "other_docker_resources_removed": [],
+  "removal_flags": ["docker rm", "no --force", "no volume/network/image removal"],
+  "post_removal_container_count": 18,
+  "post_removal_active_container_count": 15
+}

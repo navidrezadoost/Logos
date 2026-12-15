@@ -1,0 +1,35 @@
+LOGOS native baseline runtime evidence
+Captured: 2026-11-21 (Asia/Tehran)
+Repository HEAD: aa12e5208136804cbf8f80870bd4f36c69bee438
+
+The real Penpot browser workflow used http://127.0.0.1:3449/.
+HTTP probe results: Nginx / = 200; backend /readyz = 200; exporter /readyz = 200.
+PostgreSQL 127.0.0.1:5433: accepting connections; version 18.6.
+Valkey 127.0.0.1:6380: PONG; version 9.1.2.
+Nginx 1.30.5 listens at 127.0.0.1:3449.
+Backend Java 27 serves 127.0.0.1:6060 from this checkout's backend/common source.
+Exporter runs Node 24.22.3 from exporter/target/app.js and listens on *:6061.
+PostgreSQL migration module main, latest step 0158-del-forbidden-file-library-rels.
+Acceptance database file rows: 2.
+Task-owned filesystem storage: $HOME/.local/share/logos-penpot-native/assets.
+Memory at capture: 19 GiB available; swap 0 B used of 8.8 GiB; PSI averages 0.00.
+Valkey logged one rejected HTTP-looking connection from 127.0.0.1 at 11:09:53;
+the originating process was not identified. Current Valkey clients are the
+Penpot backend and exporter. Review this event if it repeats.
+
+Startup order: PostgreSQL, Valkey, backend, exporter, Nginx, Chromium.
+The exact commands are in docs/development/LOCAL_STARTUP_AND_SHUTDOWN.md.
+PostgreSQL, Valkey and Nginx logs are under $HOME/.local/state/logos-penpot-native/.
+Backend and exporter use foreground terminals. Their startup stdout was not
+redirected to a persistent file; the live backend log showed successful file
+update operations after save/reload. No terminal transcript, credentials,
+session cookies, account email, or browser profile are bundled here.
+
+Relevant environment variable names used by the run (values omitted):
+JAVA_HOME, PATH, PENPOT_FLAGS, PENPOT_HTTP_SERVER_HOST,
+PENPOT_HTTP_SERVER_PORT, PENPOT_PUBLIC_URI, PENPOT_DATABASE_URI,
+PENPOT_DATABASE_USERNAME, PENPOT_DATABASE_PASSWORD, PENPOT_REDIS_URI,
+PENPOT_OBJECTS_STORAGE_BACKEND, PENPOT_OBJECTS_STORAGE_FS_DIRECTORY,
+PENPOT_EXPORTER_SHARED_KEY, PENPOT_INTERNAL_URI, PLAYWRIGHT_BROWSERS_PATH.
+The shared development env file was backend/scripts/_env. Do not publish its
+contents; it includes local development signing/shared-key values.

@@ -1,0 +1,1 @@
+docker-compose config --quiet: PASS (validation-only placeholder environment; no containers, networks, or volumes created)

@@ -1,0 +1,126 @@
+{
+  "passed": 10,
+  "results": [
+    {
+      "case": "missing-field",
+      "mismatches": [
+        {
+          "expected": 1,
+          "kind": "missing-field",
+          "path": "$.a"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "unknown-field",
+      "mismatches": [
+        {
+          "actual": 1,
+          "kind": "unknown-field",
+          "path": "$.a"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "array-order",
+      "mismatches": [
+        {
+          "actual": "b",
+          "expected": "a",
+          "kind": "value",
+          "path": "$[0]"
+        },
+        {
+          "actual": "a",
+          "expected": "b",
+          "kind": "value",
+          "path": "$[1]"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "float-exact",
+      "mismatches": [],
+      "status": "pass"
+    },
+    {
+      "case": "float-mismatch",
+      "mismatches": [
+        {
+          "actual": 1.0000001,
+          "category": "coordinates",
+          "expected": 1.0,
+          "kind": "number",
+          "path": "$.x"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "negative-zero",
+      "mismatches": [
+        {
+          "actual": -0.0,
+          "expected": 0.0,
+          "kind": "signed-zero",
+          "path": "$.x"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "tiny-number",
+      "mismatches": [
+        {
+          "actual": 1.0000000000000002e-300,
+          "category": "coordinates",
+          "expected": 1e-300,
+          "kind": "number",
+          "path": "$.x"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "large-coordinate",
+      "mismatches": [
+        {
+          "actual": 1000000000001.0,
+          "category": "coordinates",
+          "expected": 1000000000000.0,
+          "kind": "number",
+          "path": "$.x"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "enum-exact",
+      "mismatches": [
+        {
+          "actual": "add-object",
+          "expected": "add-obj",
+          "kind": "value",
+          "path": "$.type"
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "case": "non-finite",
+      "mismatches": [
+        {
+          "actual": "nan",
+          "expected": "1.0",
+          "kind": "non-finite-number",
+          "path": "$.x"
+        }
+      ],
+      "status": "pass"
+    }
+  ],
+  "tests": 10
+}

@@ -1,0 +1,5 @@
+# Native and WebAssembly build outputs
+/rust/*/target/
+/results/*.generated.json
+/results/*.fresh.json
+/results/geometry_oracle.generated.json

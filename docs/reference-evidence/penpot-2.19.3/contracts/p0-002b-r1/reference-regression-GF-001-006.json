@@ -1,0 +1,40 @@
+{
+  "adapter_role": "reference",
+  "harness": "logos-penpot-compat-v1",
+  "reference": {
+    "commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+    "tag": "2.19.3"
+  },
+  "results": [
+    {
+      "fixture_id": "GF-001",
+      "mismatches": [],
+      "status": "pass"
+    },
+    {
+      "fixture_id": "GF-002",
+      "mismatches": [],
+      "status": "pass"
+    },
+    {
+      "fixture_id": "GF-003",
+      "mismatches": [],
+      "status": "pass"
+    },
+    {
+      "fixture_id": "GF-004",
+      "mismatches": [],
+      "status": "pass"
+    },
+    {
+      "fixture_id": "GF-005",
+      "mismatches": [],
+      "status": "pass"
+    },
+    {
+      "fixture_id": "GF-006",
+      "reason": "The application endpoint on 13460 serves the frontend, while no isolated backend API and disposable database are provisioned. Creating/saving through the shared backend would violate the fixture isolation requirement.",
+      "status": "blocked"
+    }
+  ]
+}

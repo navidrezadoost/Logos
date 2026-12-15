@@ -1,0 +1,17 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (rust/logos-geometry-wasm/target/debug/deps/logos_geometry_wasm-9493f4ec7365c6df)
+
+running 5 tests
+test tests::invalid_matrix_and_non_finite_coordinates_are_rejected_at_the_boundary ... ok
+test tests::rotated_pointer_conversion_uses_the_shape_center_pivot ... ok
+test tests::batch_bounds_matches_individual_results_and_validates_layout ... ok
+test tests::rotation_transform_and_inverse_keep_the_rectangle_center_fixed ... ok
+test tests::transform_bounds_keeps_the_aabb_and_oriented_corners ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests logos_geometry_wasm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

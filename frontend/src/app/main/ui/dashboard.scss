@@ -1,0 +1,132 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "ds/_utils.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/mixins.scss" as *;
+
+.dashboard {
+  @include custom-scrollbar($include-selection: false, $include-placeholder: false);
+
+  background-color: var(--color-background-primary);
+  display: grid;
+  grid-template-columns: $sz-40 px2rem(256) 1fr;
+  grid-template-rows: px2rem(52) 1fr;
+  block-size: 100vh;
+}
+
+:global(body.default) .dashboard[data-logos-appearance="aurora"] {
+  --logos-ui-shell: #262a4b;
+  --logos-ui-sidebar: #222640;
+  --logos-ui-surface: #2a2f58;
+  --logos-ui-raised: #2e325c;
+  --logos-ui-border: #40466f;
+  --logos-ui-text: #f7f8ff;
+  --logos-ui-muted: #c3cce9;
+  --logos-ui-blue: #315fd8;
+  --logos-ui-violet: #6830ed;
+  --logos-ui-coral: #c9365b;
+  --logos-ui-shadow: 0 12px 32px rgb(10 12 35 / 0.2);
+
+  background-color: var(--logos-ui-shell, var(--color-background-primary));
+}
+
+.dashboard-content {
+  display: grid;
+  grid-template-rows: px2rem(72) 1fr;
+  position: relative;
+  grid-row: 1 / span 2;
+  padding: var(--sp-s) var(--sp-l) 0 0;
+  overflow: hidden;
+  inline-size: 100%;
+}
+
+:global([data-logos-appearance="aurora"]) .dashboard-content {
+  align-content: start;
+  grid-auto-rows: auto;
+  grid-template-rows: auto auto;
+  row-gap: var(--sp-l);
+  overflow: hidden auto;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] .dashboard-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-header="true"]) {
+  align-items: center;
+  background-color: var(--logos-ui-surface, var(--color-background-primary));
+  border: 1px solid var(--logos-ui-border, var(--color-background-quaternary));
+  border-radius: px2rem(12);
+  box-shadow: var(--logos-ui-shadow, none);
+  flex-wrap: wrap;
+  gap: var(--sp-m) var(--sp-l);
+  height: auto;
+  max-height: none;
+  min-height: px2rem(80);
+  padding: var(--sp-l) var(--sp-xl);
+}
+
+:global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-title="true"]) {
+  flex: 1 1 16rem;
+  margin-inline-start: 0;
+  min-inline-size: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-heading="true"]) {
+  color: var(--logos-ui-text, var(--color-foreground-primary));
+  font-size: px2rem(28);
+  font-weight: 600;
+  line-height: 1.2;
+  max-inline-size: $sz-712;
+}
+
+:global(body.default)
+  [data-logos-appearance="aurora"]
+  :global([data-logos-dashboard-page-breadcrumb="true"]) {
+  margin-inline-start: 0;
+}
+
+:global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-actions="true"]) {
+  align-items: center;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: var(--sp-s) var(--sp-m);
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+@media (width <= 960px) {
+  :global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-header="true"]) {
+    min-block-size: max-content;
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-actions="true"]) {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (width <= 720px) {
+  :global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-header="true"]) {
+    align-items: flex-start;
+    gap: var(--sp-s);
+    padding: var(--sp-m);
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-title="true"]) {
+    flex-basis: 100%;
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-heading="true"]) {
+    font-size: px2rem(22);
+  }
+
+  :global(body.default) [data-logos-appearance="aurora"] :global([data-logos-dashboard-page-actions="true"]) {
+    flex-basis: 100%;
+  }
+}

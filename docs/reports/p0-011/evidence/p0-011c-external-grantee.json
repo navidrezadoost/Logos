@@ -1,0 +1,34 @@
+{
+  "organizationId": "c03b79f7-df1c-800c-8009-0a0fbc287bea",
+  "projectId": "c03b79f7-df1c-800c-8009-0a0fbc4db494",
+  "teamId": "f2242b66-2139-80fc-8009-0a0fb41b2fce",
+  "fileId": "c03b79f7-df1c-800c-8009-0a0fbc63b242",
+  "membership": "0",
+  "teamBody": {
+    "features": [
+      "fdata/path-data",
+      "plugins/runtime",
+      "design-tokens/v1",
+      "variants/v1",
+      "layout/grid",
+      "styles/v2",
+      "fdata/objects-map",
+      "tokens/numeric-input",
+      "render-wasm/v1",
+      "components/v2",
+      "fdata/shape-data-type"
+    ],
+    "permissions": {
+      "type": "membership",
+      "isOwner": false,
+      "isAdmin": false,
+      "canEdit": false
+    },
+    "name": "Default",
+    "modifiedAt": "2026-12-03T09:13:47.886591Z",
+    "organizationProjectGrantee": true,
+    "id": "f2242b66-2139-80fc-8009-0a0fb41b2fce",
+    "createdAt": "2026-12-03T09:13:47.886591Z",
+    "isDefault": false
+  }
+}

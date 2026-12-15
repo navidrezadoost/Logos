@@ -1,0 +1,4 @@
+Picked up JAVA_TOOL_OPTIONS: -Duser.home=/home/penpot -Xms96m -Xmx512m -XX:MaxMetaspaceSize=320m -XX:ReservedCodeCacheSize=96m -XX:MaxDirectMemorySize=128m -XX:+UseSerialGC --enable-native-access=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED
+openjdk version "27.0.1.1" 2026-11-17
+OpenJDK Runtime Environment Zulu27.30+201-CA (build 27.0.1.1+4)
+OpenJDK 64-Bit Server VM Zulu27.30+201-CA (build 27.0.1.1+4, mixed mode, sharing)

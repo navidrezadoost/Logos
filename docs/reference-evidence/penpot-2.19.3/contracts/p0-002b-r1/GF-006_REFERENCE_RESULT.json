@@ -1,0 +1,9 @@
+{
+  "fixture_id": "GF-006",
+  "execution_status": "BLOCKED",
+  "live_reference_result": false,
+  "response_contract_observed": false,
+  "revision_transition_observed": false,
+  "database_storage_observed": false,
+  "reason": "No isolated backend service could be started; see ISOLATED_PERSISTENCE_ENVIRONMENT.md."
+}

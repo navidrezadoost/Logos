@@ -1,0 +1,21 @@
+{
+  "coverage_gap": "The application endpoint on 13460 serves the frontend, while no isolated backend API and disposable database are provisioned. Creating/saving through the shared backend would violate the fixture isolation requirement.",
+  "coverage_mapping": [
+    "B5",
+    "B10"
+  ],
+  "creation_procedure": "Requires a disposable test user and isolated database: create a file, submit a sequence of changes through update-file, reload, and capture the persisted state and revision.",
+  "definition": {
+    "case": "persistence-revision"
+  },
+  "fixture_id": "GF-006",
+  "invariants": [],
+  "normalization_policy": "Not applicable until a genuine reference result exists.",
+  "reference": {
+    "commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+    "tag": "2.19.3"
+  },
+  "reference_output": null,
+  "reference_sha256": "38e0b9de817f645c4bec37c0d4a3e58baecccb040f5718dc069a72c7385a0bed",
+  "status": "blocked"
+}

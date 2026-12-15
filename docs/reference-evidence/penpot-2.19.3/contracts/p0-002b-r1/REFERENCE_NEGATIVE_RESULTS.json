@@ -1,0 +1,65 @@
+{
+  "status": "NOT_EXECUTED_REFERENCE_RUNTIME",
+  "tests": [
+    {
+      "case": "invalid shape reference",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "invalid parent reference",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "duplicate IDs",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "unsupported change type",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "malformed payload",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "missing required field",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "invalid numeric value",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "stale revision",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "unauthorized file mutation",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    },
+    {
+      "case": "unsupported format version",
+      "observed_result": null,
+      "status": "NOT_EXECUTED",
+      "reason": "Requires isolated backend/API and disposable file."
+    }
+  ]
+}

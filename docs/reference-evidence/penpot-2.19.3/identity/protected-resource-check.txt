@@ -1,0 +1,7 @@
+Protected resource check — 2026-11-20
+
+- No write, source build, database connection, or Docker lifecycle command targeted /home/navidrezadoost/Documents/Github/penpot, /tmp/logos-penpot-reference-p0/source, /tmp/Logos-db1-integration, or any Logos repository/database.
+- The supplied Penpot workspace directory has no .git directory in this environment; no Git diff is available there.
+- R0 Docker services remained running at final inspection: logos-penpot-reference-p0-main, logos-penpot-reference-p0-postgres-1, logos-penpot-reference-p0-valkey-1, logos-penpot-reference-p0-rustfs-1, logos-penpot-reference-p0-mailer-1, and logos-penpot-reference-p0-ldap-1.
+- R1 uses separate network logos-penpot-reference-p0-r1-net and volumes logos-penpot-reference-p0-r1-postgres, logos-penpot-reference-p0-r1-valkey, logos-penpot-reference-p0-r1-rustfs, logos-penpot-reference-p0-r1-mailpit, and logos-penpot-reference-p0-r1-user-data.
+- R1 source checkout remains at aa12e5208136804cbf8f80870bd4f36c69bee438 with empty git status --short.

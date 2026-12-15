@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+#
+# Fetch and verify the pinned Skia binary cache used by render-wasm.
+#
+# The official GitHub release asset is downloaded through whatever network
+# route the environment provides. curl honours the standard HTTPS_PROXY /
+# HTTP_PROXY variables, so a proxy can be supplied without changing this
+# script. The download is rejected unless its SHA-256 matches the pinned
+# value recorded here and in render-wasm/_build_env.
+#
+# Usage:
+#   scripts/fetch-skia-binaries [output-dir]
+#
+# On success it prints the path and the SKIA_BINARIES_URL value that points
+# the render-wasm build at the verified archive.
+
+set -euo pipefail
+
+readonly URL="https://github.com/penpot/skia-binaries/releases/download/0.93.1/skia-binaries-319323662b1685a112f5-wasm32-unknown-emscripten-gl-svg-textlayout-binary-cache-webp.tar.gz"
+readonly SHA256="930a88fc283673426bcc328e027b1e971f898123e3867ff2ef04b8d03a434f1d"
+readonly FILENAME="skia-binaries.tar.gz"
+
+out_dir="${1:-${SKIA_CACHE_DIR:-.cache/skia}}"
+out_file="${out_dir}/${FILENAME}"
+
+mkdir -p "${out_dir}"
+
+if [[ -f "${out_file}" ]] && echo "${SHA256}  ${out_file}" | sha256sum -c - >/dev/null 2>&1; then
+    echo "Reusing verified archive: ${out_file}" >&2
+else
+    echo "Downloading ${URL}" >&2
+    curl --fail --location --retry 3 --retry-delay 2 --output "${out_file}" "${URL}"
+fi
+
+echo "${SHA256}  ${out_file}" | sha256sum -c -
+
+echo "SKIA_BINARIES_URL=file://$(cd "${out_dir}" && pwd)/${FILENAME}"

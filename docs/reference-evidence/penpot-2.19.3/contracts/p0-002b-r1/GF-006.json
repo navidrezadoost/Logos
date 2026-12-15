@@ -1,0 +1,22 @@
+{
+  "fixture_id": "GF-006",
+  "status": "blocked",
+  "title": "Backend Persistence and Revision Round Trip",
+  "source_commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+  "request_contract": {
+    "create": "supported register-profile, create-project, create-file RPCs",
+    "update": "update-file RPC with id, session-id, revn, vern and changes"
+  },
+  "steps": [
+    "create file",
+    "fetch initial state",
+    "record revn and vern",
+    "apply valid change",
+    "verify persisted revision",
+    "reload through fresh client",
+    "apply second valid change",
+    "reload and verify both changes and unrelated attributes"
+  ],
+  "reference_output": null,
+  "coverage_gap": "The dedicated backend image was unavailable locally after a stalled digest-pinned pull; the isolated database and backend were not started. No actual request or response was captured."
+}

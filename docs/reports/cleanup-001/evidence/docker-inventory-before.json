@@ -1,0 +1,1268 @@
+{
+  "candidate_container_layers": {
+    "3842c81f6b287aafc1000463c034a661955882bea49020da557d1e44d937d6c4": {
+      "diff_entries": 2147,
+      "diff_paths_by_root": {
+        "/opt": 491,
+        "/root": 10,
+        "/run": 2,
+        "/tmp": 1632,
+        "/var": 12
+      },
+      "diffs_with_unique_evidence_names": []
+    },
+    "7193f63e756e54b7f8525bc1b14622947fadc486cd046b80e8d6a7723129112c": {
+      "diff_entries": 4346,
+      "diff_paths_by_root": {
+        "/opt": 315,
+        "/root": 10,
+        "/run": 2,
+        "/tmp": 4008,
+        "/var": 11
+      },
+      "diffs_with_unique_evidence_names": []
+    }
+  },
+  "containers": [
+    {
+      "compose_labels": {},
+      "configured_image": "postgres@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "2026-11-19T13:56:51.177745394Z",
+      "health": "unhealthy",
+      "id": "1c4cb528bda2a0bea96bb54348b7e571ddb0e138c0130e01d9792e32a984bd02",
+      "image_id": "sha256:2698c2096ca78a41ae7477580afb30fe36d5368564511b2ea593dbfb26401fdd",
+      "mounts": [
+        {
+          "destination": "/var/lib/postgresql/data",
+          "name": "logos-dev-env-01-pgdata",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-dev-env-01-pgdata/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-dev-env-01-postgres",
+      "networks": [
+        {
+          "name": "bridge",
+          "network_id": "6328ca31a2a61169a486727827e54a405def0a45af494a69cc503bd8cddc560d"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 435936024,
+      "size_rw_bytes": 46,
+      "started_at": "2026-11-19T09:14:52.586050106Z",
+      "status": "exited"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "valkey:service_healthy:false,postgres:service_healthy:false",
+        "com.docker.compose.project": "logos-penpot-reference-p0-002b-r2",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/compose.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2",
+        "com.docker.compose.service": "backend"
+      },
+      "configured_image": "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "db77ceb78d45e09db89066ddb70354851ceb3e2aca7a5c558ecbc9d856291761",
+      "image_id": "sha256:ca4fa35224efde2424d564044fad46b585816e0ecbd210d98b3484facd55fcb4",
+      "mounts": [
+        {
+          "destination": "/persistence-cache",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/clojure-cache",
+          "type": "bind"
+        },
+        {
+          "destination": "/home/penpot/.gitlibs",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/cache/gitlibs",
+          "type": "bind"
+        },
+        {
+          "destination": "/home/penpot/penpot",
+          "name": null,
+          "rw": false,
+          "source": "/tmp/logos-penpot-reference-p0-r1/source",
+          "type": "bind"
+        },
+        {
+          "destination": "/opt/data/assets",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/assets",
+          "type": "bind"
+        },
+        {
+          "destination": "/home/penpot/.m2/repository",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/cache/m2/repository",
+          "type": "bind"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-002b-r2-backend",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-002b-r2-net",
+          "network_id": "579b2d99672ab7da2b2607ed028b68cdf68accf8098969fbe3fe90b8426371e6"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 5044257277,
+      "size_rw_bytes": 330313,
+      "started_at": "2026-11-20T12:02:06.156787621Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-002b-r2",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/compose.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2",
+        "com.docker.compose.service": "postgres"
+      },
+      "configured_image": "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "6e4fbaaf4de3d946ce5d2110feab4c66d49b4081a555368985415b6eab63c9df",
+      "image_id": "sha256:8bca9649e52d948114ccc8164b55b7ab26b64e729893e420114bb5c87bf7c7cc",
+      "mounts": [
+        {
+          "destination": "/var/lib/postgresql",
+          "name": "logos-penpot-reference-p0-002b-r2-postgres",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-002b-r2-postgres/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-002b-r2-postgres",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-002b-r2-net",
+          "network_id": "579b2d99672ab7da2b2607ed028b68cdf68accf8098969fbe3fe90b8426371e6"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 456680237,
+      "size_rw_bytes": 68,
+      "started_at": "2026-11-20T11:53:42.755547772Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-002b-r2",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2/compose.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime/persistence-r2",
+        "com.docker.compose.service": "valkey"
+      },
+      "configured_image": "valkey/valkey:8.1.10@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "ffcf69b88738d47563c3d99e4a329a406e9de2737206d866d2c9b93c414414bd",
+      "image_id": "sha256:2a9928a7ce4e0e57fd0cc5b35ffe1f3cbc3c028db902461fbee4e2b6c6b1f375",
+      "mounts": [],
+      "name": "logos-penpot-reference-p0-002b-r2-valkey",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-002b-r2-net",
+          "network_id": "579b2d99672ab7da2b2607ed028b68cdf68accf8098969fbe3fe90b8426371e6"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 112415261,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T11:53:42.625585013Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0/runtime",
+        "com.docker.compose.service": "ldap"
+      },
+      "configured_image": "rroemhild/test-openldap@sha256:133952e806f6e88af4a7a24dc5714e27cdddb41fceeff5ff4f384ae1d836db26",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": null,
+      "id": "4478d932d3657bb06417dbfd7b4a6beae0f320165a2cc3954fdb544bd7967ba0",
+      "image_id": "sha256:0cf27531560689c2b6286c2a26a610a58a275dcc13654c6ca0a3b655cdc91206",
+      "mounts": [
+        {
+          "destination": "/run/slapd",
+          "name": "10155b803610d5a80ce83cf1103b3e017aec8d8b7c112626a10796bfc9b23d11",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/10155b803610d5a80ce83cf1103b3e017aec8d8b7c112626a10796bfc9b23d11/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/etc/ldap/slapd.d",
+          "name": "643fde45ffdb27d29bb51d70d6202ba1d6c06c67daf22d43499ee29d406a5f57",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/643fde45ffdb27d29bb51d70d6202ba1d6c06c67daf22d43499ee29d406a5f57/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/etc/ldap/ssl",
+          "name": "4861ca3c7249824548791524d36fad9a15edd17a96b8882f86018f023d7d39c3",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/4861ca3c7249824548791524d36fad9a15edd17a96b8882f86018f023d7d39c3/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/var/lib/ldap",
+          "name": "64bb72303632345032434fce6e76a9812c5fbd3f45bcca2c792517518f1fce66",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/64bb72303632345032434fce6e76a9812c5fbd3f45bcca2c792517518f1fce66/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-ldap-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-net",
+          "network_id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 146102974,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T07:53:03.969879185Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0/runtime",
+        "com.docker.compose.service": "mailer"
+      },
+      "configured_image": "axllent/mailpit@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "2ae18634bb01bc9c0a2872384daff9173be1b21b852d908f6ae14570341b91b8",
+      "image_id": "sha256:be0d4ccb6b40920bd7352ba0ab2e39ebc619d05914ac054ca3d4b90dbdb052df",
+      "mounts": [
+        {
+          "destination": "/data",
+          "name": "logos-penpot-reference-p0-mailpit",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-mailpit/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-mailer-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-net",
+          "network_id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 34834795,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T07:53:03.837098389Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0/runtime/compose.main.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0/runtime",
+        "com.docker.compose.service": "main"
+      },
+      "configured_image": "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013",
+      "error": "",
+      "exit_code": 137,
+      "finished_at": "2026-11-20T15:35:19.884909417Z",
+      "health": null,
+      "id": "7193f63e756e54b7f8525bc1b14622947fadc486cd046b80e8d6a7723129112c",
+      "image_id": "sha256:ca4fa35224efde2424d564044fad46b585816e0ecbd210d98b3484facd55fcb4",
+      "mounts": [
+        {
+          "destination": "/home/penpot",
+          "name": "logos-penpot-reference-p0-user-data",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-user-data/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/home/penpot/penpot",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0/source",
+          "type": "bind"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-main",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-net",
+          "network_id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 5877950361,
+      "size_rw_bytes": 834023397,
+      "started_at": "2026-11-20T07:56:28.8340867Z",
+      "status": "exited"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0/runtime",
+        "com.docker.compose.service": "postgres"
+      },
+      "configured_image": "postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "1866936e32025dacd338a5f8330acd458c17ad8c6646f1fef724a7f131f8af6a",
+      "image_id": "sha256:8bca9649e52d948114ccc8164b55b7ab26b64e729893e420114bb5c87bf7c7cc",
+      "mounts": [
+        {
+          "destination": "/docker-entrypoint-initdb.d/init.sql",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0/source/docker/devenv/files/postgresql_init.sql",
+          "type": "bind"
+        },
+        {
+          "destination": "/etc/postgresql.conf",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0/source/docker/devenv/files/postgresql.conf",
+          "type": "bind"
+        },
+        {
+          "destination": "/var/lib/postgresql",
+          "name": "logos-penpot-reference-p0-postgres",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-postgres/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-postgres-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-net",
+          "network_id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 456680237,
+      "size_rw_bytes": 68,
+      "started_at": "2026-11-20T07:53:03.715981139Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime",
+        "com.docker.compose.service": "ldap"
+      },
+      "configured_image": "rroemhild/test-openldap@sha256:133952e806f6e88af4a7a24dc5714e27cdddb41fceeff5ff4f384ae1d836db26",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": null,
+      "id": "bbc46f2f019ed06d4e93b53bb03e08be80e2502f7e0c15740fe85e3c20d8801d",
+      "image_id": "sha256:0cf27531560689c2b6286c2a26a610a58a275dcc13654c6ca0a3b655cdc91206",
+      "mounts": [
+        {
+          "destination": "/run/slapd",
+          "name": "3e37f955a94e8c0bbe10e8ce6398d709e5cceaeb33461babda1e33aa0a1689a0",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/3e37f955a94e8c0bbe10e8ce6398d709e5cceaeb33461babda1e33aa0a1689a0/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/etc/ldap/slapd.d",
+          "name": "a86a419c52c2aee79f45012b7a5b5405f8d0531ac0fc349f77bffdf027b6d52e",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/a86a419c52c2aee79f45012b7a5b5405f8d0531ac0fc349f77bffdf027b6d52e/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/etc/ldap/ssl",
+          "name": "b516054ec1445e5b8ee5959916f0e2934486283c4eacfd2cdbc1ea16370a50d6",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/b516054ec1445e5b8ee5959916f0e2934486283c4eacfd2cdbc1ea16370a50d6/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/var/lib/ldap",
+          "name": "97a38c430044e5bbf5ad217fda26c59fd751d9f3a11d94c2354cdd75febf5bba",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/97a38c430044e5bbf5ad217fda26c59fd751d9f3a11d94c2354cdd75febf5bba/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-r1-ldap-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-r1-net",
+          "network_id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 146102974,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T08:29:44.979179717Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime",
+        "com.docker.compose.service": "mailer"
+      },
+      "configured_image": "axllent/mailpit@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "5cedaa16caada2cde3514540dd4c1d7ee4c8cf405500bb580f79bce42aa57fea",
+      "image_id": "sha256:be0d4ccb6b40920bd7352ba0ab2e39ebc619d05914ac054ca3d4b90dbdb052df",
+      "mounts": [
+        {
+          "destination": "/data",
+          "name": "logos-penpot-reference-p0-r1-mailpit",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-mailpit/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-r1-mailer-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-r1-net",
+          "network_id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 34834795,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T08:29:44.693225329Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/compose.infra.yml,/tmp/logos-penpot-reference-p0-r1/runtime/compose.main.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime",
+        "com.docker.compose.service": "main"
+      },
+      "configured_image": "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013",
+      "error": "",
+      "exit_code": 137,
+      "finished_at": "2026-11-20T15:35:19.984221342Z",
+      "health": null,
+      "id": "3842c81f6b287aafc1000463c034a661955882bea49020da557d1e44d937d6c4",
+      "image_id": "sha256:ca4fa35224efde2424d564044fad46b585816e0ecbd210d98b3484facd55fcb4",
+      "mounts": [
+        {
+          "destination": "/home/penpot",
+          "name": "logos-penpot-reference-p0-r1-user-data",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-user-data/_data",
+          "type": "volume"
+        },
+        {
+          "destination": "/home/penpot/penpot",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/source",
+          "type": "bind"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-r1-main",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-r1-net",
+          "network_id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 6536252540,
+      "size_rw_bytes": 1492325576,
+      "started_at": "2026-11-20T09:12:17.973994677Z",
+      "status": "exited"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime",
+        "com.docker.compose.service": "postgres"
+      },
+      "configured_image": "postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "0a8964191a56660bf3ce43432ede6c7da5492bd5d5228d465b158f59435b8219",
+      "image_id": "sha256:8bca9649e52d948114ccc8164b55b7ab26b64e729893e420114bb5c87bf7c7cc",
+      "mounts": [
+        {
+          "destination": "/docker-entrypoint-initdb.d/init.sql",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/source/docker/devenv/files/postgresql_init.sql",
+          "type": "bind"
+        },
+        {
+          "destination": "/etc/postgresql.conf",
+          "name": null,
+          "rw": true,
+          "source": "/tmp/logos-penpot-reference-p0-r1/source/docker/devenv/files/postgresql.conf",
+          "type": "bind"
+        },
+        {
+          "destination": "/var/lib/postgresql",
+          "name": "logos-penpot-reference-p0-r1-postgres",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-postgres/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-r1-postgres-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-r1-net",
+          "network_id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 456680237,
+      "size_rw_bytes": 68,
+      "started_at": "2026-11-20T08:29:44.836022925Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime",
+        "com.docker.compose.service": "rustfs"
+      },
+      "configured_image": "rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "7b7dd262be82718990ad147900d88e1c72ea41799284c97509f692f80ea4b8b9",
+      "image_id": "sha256:cf1d7ba6108cd433dc8468d23b4361e644dc5424524481f5956bfd2dbc0f9b84",
+      "mounts": [
+        {
+          "destination": "/data",
+          "name": "logos-penpot-reference-p0-r1-rustfs",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-rustfs/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-r1-rustfs-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-r1-net",
+          "network_id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 298991175,
+      "size_rw_bytes": 2758,
+      "started_at": "2026-11-20T08:29:45.138957902Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0-r1/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0-r1/runtime",
+        "com.docker.compose.service": "valkey"
+      },
+      "configured_image": "valkey/valkey@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": null,
+      "id": "b1c7dff8aca070328ff81b50f15a3f0b5d2cb9f610dfe07602f8acd411008279",
+      "image_id": "sha256:2a9928a7ce4e0e57fd0cc5b35ffe1f3cbc3c028db902461fbee4e2b6c6b1f375",
+      "mounts": [
+        {
+          "destination": "/data",
+          "name": "logos-penpot-reference-p0-r1-valkey",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-valkey/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-r1-valkey-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-r1-net",
+          "network_id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 112415261,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T08:29:45.253528473Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0/runtime",
+        "com.docker.compose.service": "rustfs"
+      },
+      "configured_image": "rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": "healthy",
+      "id": "f838e767cdb0d1374cd4cb5526efb5a3f608f733ac0d51cb4a625d553a397f6e",
+      "image_id": "sha256:cf1d7ba6108cd433dc8468d23b4361e644dc5424524481f5956bfd2dbc0f9b84",
+      "mounts": [
+        {
+          "destination": "/data",
+          "name": "logos-penpot-reference-p0-rustfs",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-rustfs/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-rustfs-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-net",
+          "network_id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 298991175,
+      "size_rw_bytes": 2758,
+      "started_at": "2026-11-20T07:53:03.484148429Z",
+      "status": "running"
+    },
+    {
+      "compose_labels": {
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.project.config_files": "/tmp/logos-penpot-reference-p0/runtime/compose.infra.yml",
+        "com.docker.compose.project.working_dir": "/tmp/logos-penpot-reference-p0/runtime",
+        "com.docker.compose.service": "valkey"
+      },
+      "configured_image": "valkey/valkey@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2",
+      "error": "",
+      "exit_code": 0,
+      "finished_at": "0001-01-01T00:00:00Z",
+      "health": null,
+      "id": "d13dd8aaf9831540d1fe3f3c798c6e040fdfba94b35b59329b199eccdda78b2d",
+      "image_id": "sha256:2a9928a7ce4e0e57fd0cc5b35ffe1f3cbc3c028db902461fbee4e2b6c6b1f375",
+      "mounts": [
+        {
+          "destination": "/data",
+          "name": "logos-penpot-reference-p0-valkey",
+          "rw": true,
+          "source": "/var/lib/docker/volumes/logos-penpot-reference-p0-valkey/_data",
+          "type": "volume"
+        }
+      ],
+      "name": "logos-penpot-reference-p0-valkey-1",
+      "networks": [
+        {
+          "name": "logos-penpot-reference-p0-net",
+          "network_id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee"
+        }
+      ],
+      "oom_killed": false,
+      "size_rootfs_bytes": 112415261,
+      "size_rw_bytes": 0,
+      "started_at": "2026-11-20T07:53:03.616642155Z",
+      "status": "running"
+    }
+  ],
+  "docker_system_df": "TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE\nImages          22        11        14.46GB   5.785GB (40%)\nContainers      20        15        2.327GB   2.326GB (99%)\nLocal Volumes   30        23        17.38GB   438.2MB (2%)\nBuild Cache     14        0         306.4MB   0B",
+  "images": {
+    "sha256:0cf27531560689c2b6286c2a26a610a58a275dcc13654c6ca0a3b655cdc91206": {
+      "created": "2021-01-04T16:07:40.495603347Z",
+      "digests": [
+        "rroemhild/test-openldap@sha256:133952e806f6e88af4a7a24dc5714e27cdddb41fceeff5ff4f384ae1d836db26"
+      ],
+      "id": "sha256:0cf27531560689c2b6286c2a26a610a58a275dcc13654c6ca0a3b655cdc91206",
+      "size_bytes": 146102974,
+      "tags": [
+        "rroemhild/test-openldap:2.1"
+      ]
+    },
+    "sha256:2698c2096ca78a41ae7477580afb30fe36d5368564511b2ea593dbfb26401fdd": {
+      "created": "2025-02-27T00:53:12Z",
+      "digests": [
+        "postgres@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae"
+      ],
+      "id": "sha256:2698c2096ca78a41ae7477580afb30fe36d5368564511b2ea593dbfb26401fdd",
+      "size_bytes": 435935978,
+      "tags": [
+        "postgres:16.8"
+      ]
+    },
+    "sha256:2a9928a7ce4e0e57fd0cc5b35ffe1f3cbc3c028db902461fbee4e2b6c6b1f375": {
+      "created": "2026-09-21T07:40:01.00306414Z",
+      "digests": [
+        "valkey/valkey@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2"
+      ],
+      "id": "sha256:2a9928a7ce4e0e57fd0cc5b35ffe1f3cbc3c028db902461fbee4e2b6c6b1f375",
+      "size_bytes": 112415261,
+      "tags": [
+        "valkey/valkey:8.1.10"
+      ]
+    },
+    "sha256:8bca9649e52d948114ccc8164b55b7ab26b64e729893e420114bb5c87bf7c7cc": {
+      "created": "2026-11-05T07:29:44.528257177Z",
+      "digests": [
+        "postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+      ],
+      "id": "sha256:8bca9649e52d948114ccc8164b55b7ab26b64e729893e420114bb5c87bf7c7cc",
+      "size_bytes": 456680169,
+      "tags": [
+        "postgres:18.6"
+      ]
+    },
+    "sha256:be0d4ccb6b40920bd7352ba0ab2e39ebc619d05914ac054ca3d4b90dbdb052df": {
+      "created": "2026-10-22T22:06:57.05492334Z",
+      "digests": [
+        "axllent/mailpit@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498"
+      ],
+      "id": "sha256:be0d4ccb6b40920bd7352ba0ab2e39ebc619d05914ac054ca3d4b90dbdb052df",
+      "size_bytes": 34834795,
+      "tags": [
+        "axllent/mailpit:v1.32.0"
+      ]
+    },
+    "sha256:ca4fa35224efde2424d564044fad46b585816e0ecbd210d98b3484facd55fcb4": {
+      "created": "2026-11-18T11:44:13.779918007Z",
+      "digests": [
+        "penpotapp/devenv@sha256:47f60262ec3a3098347eddb7308cf17fe7b4ab53e85cb911693843881b7b3013"
+      ],
+      "id": "sha256:ca4fa35224efde2424d564044fad46b585816e0ecbd210d98b3484facd55fcb4",
+      "size_bytes": 5043926964,
+      "tags": [
+        "penpotapp/devenv:latest"
+      ]
+    },
+    "sha256:cf1d7ba6108cd433dc8468d23b4361e644dc5424524481f5956bfd2dbc0f9b84": {
+      "created": "2026-10-17T15:51:46.439920584Z",
+      "digests": [
+        "rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b"
+      ],
+      "id": "sha256:cf1d7ba6108cd433dc8468d23b4361e644dc5424524481f5956bfd2dbc0f9b84",
+      "size_bytes": 298988417,
+      "tags": [
+        "rustfs/rustfs:1.0.3"
+      ]
+    }
+  },
+  "networks": {
+    "bridge": {
+      "driver": "bridge",
+      "endpoints": [],
+      "id": "61954e8a4a884d90186d4c6e2d0d0564bc1f403590107eff2806330e0fd1017a",
+      "labels": {},
+      "name": "bridge",
+      "scope": "local"
+    },
+    "logos-penpot-reference-p0-002b-r2-net": {
+      "driver": "bridge",
+      "endpoints": [
+        {
+          "id": "6e4fbaaf4de3d946ce5d2110feab4c66d49b4081a555368985415b6eab63c9df",
+          "ipv4": "172.20.0.3/16",
+          "name": "logos-penpot-reference-p0-002b-r2-postgres"
+        },
+        {
+          "id": "db77ceb78d45e09db89066ddb70354851ceb3e2aca7a5c558ecbc9d856291761",
+          "ipv4": "172.20.0.4/16",
+          "name": "logos-penpot-reference-p0-002b-r2-backend"
+        },
+        {
+          "id": "ffcf69b88738d47563c3d99e4a329a406e9de2737206d866d2c9b93c414414bd",
+          "ipv4": "172.20.0.2/16",
+          "name": "logos-penpot-reference-p0-002b-r2-valkey"
+        }
+      ],
+      "id": "579b2d99672ab7da2b2607ed028b68cdf68accf8098969fbe3fe90b8426371e6",
+      "labels": {
+        "com.docker.compose.config-hash": "483437f53f8b19b60defc1b0d999c24ec34b1e03707a854d7f8eca63423c5b92",
+        "com.docker.compose.network": "persistence",
+        "com.docker.compose.project": "logos-penpot-reference-p0-002b-r2",
+        "com.docker.compose.version": "5.6.0"
+      },
+      "name": "logos-penpot-reference-p0-002b-r2-net",
+      "scope": "local"
+    },
+    "logos-penpot-reference-p0-net": {
+      "driver": "bridge",
+      "endpoints": [
+        {
+          "id": "1866936e32025dacd338a5f8330acd458c17ad8c6646f1fef724a7f131f8af6a",
+          "ipv4": "172.18.0.4/16",
+          "name": "logos-penpot-reference-p0-postgres-1"
+        },
+        {
+          "id": "2ae18634bb01bc9c0a2872384daff9173be1b21b852d908f6ae14570341b91b8",
+          "ipv4": "172.18.0.5/16",
+          "name": "logos-penpot-reference-p0-mailer-1"
+        },
+        {
+          "id": "4478d932d3657bb06417dbfd7b4a6beae0f320165a2cc3954fdb544bd7967ba0",
+          "ipv4": "172.18.0.6/16",
+          "name": "logos-penpot-reference-p0-ldap-1"
+        },
+        {
+          "id": "d13dd8aaf9831540d1fe3f3c798c6e040fdfba94b35b59329b199eccdda78b2d",
+          "ipv4": "172.18.0.3/16",
+          "name": "logos-penpot-reference-p0-valkey-1"
+        },
+        {
+          "id": "f838e767cdb0d1374cd4cb5526efb5a3f608f733ac0d51cb4a625d553a397f6e",
+          "ipv4": "172.18.0.2/16",
+          "name": "logos-penpot-reference-p0-rustfs-1"
+        }
+      ],
+      "id": "a50a6aacfb98a25f67e895278d33985077bc180d68cf2396ba974aac99db20ee",
+      "labels": {},
+      "name": "logos-penpot-reference-p0-net",
+      "scope": "local"
+    },
+    "logos-penpot-reference-p0-r1-net": {
+      "driver": "bridge",
+      "endpoints": [
+        {
+          "id": "0a8964191a56660bf3ce43432ede6c7da5492bd5d5228d465b158f59435b8219",
+          "ipv4": "172.19.0.3/16",
+          "name": "logos-penpot-reference-p0-r1-postgres-1"
+        },
+        {
+          "id": "5cedaa16caada2cde3514540dd4c1d7ee4c8cf405500bb580f79bce42aa57fea",
+          "ipv4": "172.19.0.2/16",
+          "name": "logos-penpot-reference-p0-r1-mailer-1"
+        },
+        {
+          "id": "7b7dd262be82718990ad147900d88e1c72ea41799284c97509f692f80ea4b8b9",
+          "ipv4": "172.19.0.5/16",
+          "name": "logos-penpot-reference-p0-r1-rustfs-1"
+        },
+        {
+          "id": "b1c7dff8aca070328ff81b50f15a3f0b5d2cb9f610dfe07602f8acd411008279",
+          "ipv4": "172.19.0.6/16",
+          "name": "logos-penpot-reference-p0-r1-valkey-1"
+        },
+        {
+          "id": "bbc46f2f019ed06d4e93b53bb03e08be80e2502f7e0c15740fe85e3c20d8801d",
+          "ipv4": "172.19.0.4/16",
+          "name": "logos-penpot-reference-p0-r1-ldap-1"
+        }
+      ],
+      "id": "75bc60827f933d3b92ec9624f85b311696a79ed00721e9c13b948f9a21dbd613",
+      "labels": {},
+      "name": "logos-penpot-reference-p0-r1-net",
+      "scope": "local"
+    }
+  },
+  "scope": "Logos/Penpot resources only; environment values, commands, and secrets excluded.",
+  "volumes": {
+    "10155b803610d5a80ce83cf1103b3e017aec8d8b7c112626a10796bfc9b23d11": {
+      "container_refs": [
+        {
+          "id": "4478d932d3657bb06417dbfd7b4a6beae0f320165a2cc3954fdb544bd7967ba0",
+          "name": "logos-penpot-reference-p0-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/10155b803610d5a80ce83cf1103b3e017aec8d8b7c112626a10796bfc9b23d11/_data",
+      "name": "10155b803610d5a80ce83cf1103b3e017aec8d8b7c112626a10796bfc9b23d11"
+    },
+    "3e37f955a94e8c0bbe10e8ce6398d709e5cceaeb33461babda1e33aa0a1689a0": {
+      "container_refs": [
+        {
+          "id": "bbc46f2f019ed06d4e93b53bb03e08be80e2502f7e0c15740fe85e3c20d8801d",
+          "name": "logos-penpot-reference-p0-r1-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/3e37f955a94e8c0bbe10e8ce6398d709e5cceaeb33461babda1e33aa0a1689a0/_data",
+      "name": "3e37f955a94e8c0bbe10e8ce6398d709e5cceaeb33461babda1e33aa0a1689a0"
+    },
+    "4861ca3c7249824548791524d36fad9a15edd17a96b8882f86018f023d7d39c3": {
+      "container_refs": [
+        {
+          "id": "4478d932d3657bb06417dbfd7b4a6beae0f320165a2cc3954fdb544bd7967ba0",
+          "name": "logos-penpot-reference-p0-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/4861ca3c7249824548791524d36fad9a15edd17a96b8882f86018f023d7d39c3/_data",
+      "name": "4861ca3c7249824548791524d36fad9a15edd17a96b8882f86018f023d7d39c3"
+    },
+    "643fde45ffdb27d29bb51d70d6202ba1d6c06c67daf22d43499ee29d406a5f57": {
+      "container_refs": [
+        {
+          "id": "4478d932d3657bb06417dbfd7b4a6beae0f320165a2cc3954fdb544bd7967ba0",
+          "name": "logos-penpot-reference-p0-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/643fde45ffdb27d29bb51d70d6202ba1d6c06c67daf22d43499ee29d406a5f57/_data",
+      "name": "643fde45ffdb27d29bb51d70d6202ba1d6c06c67daf22d43499ee29d406a5f57"
+    },
+    "64bb72303632345032434fce6e76a9812c5fbd3f45bcca2c792517518f1fce66": {
+      "container_refs": [
+        {
+          "id": "4478d932d3657bb06417dbfd7b4a6beae0f320165a2cc3954fdb544bd7967ba0",
+          "name": "logos-penpot-reference-p0-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/64bb72303632345032434fce6e76a9812c5fbd3f45bcca2c792517518f1fce66/_data",
+      "name": "64bb72303632345032434fce6e76a9812c5fbd3f45bcca2c792517518f1fce66"
+    },
+    "97a38c430044e5bbf5ad217fda26c59fd751d9f3a11d94c2354cdd75febf5bba": {
+      "container_refs": [
+        {
+          "id": "bbc46f2f019ed06d4e93b53bb03e08be80e2502f7e0c15740fe85e3c20d8801d",
+          "name": "logos-penpot-reference-p0-r1-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/97a38c430044e5bbf5ad217fda26c59fd751d9f3a11d94c2354cdd75febf5bba/_data",
+      "name": "97a38c430044e5bbf5ad217fda26c59fd751d9f3a11d94c2354cdd75febf5bba"
+    },
+    "a86a419c52c2aee79f45012b7a5b5405f8d0531ac0fc349f77bffdf027b6d52e": {
+      "container_refs": [
+        {
+          "id": "bbc46f2f019ed06d4e93b53bb03e08be80e2502f7e0c15740fe85e3c20d8801d",
+          "name": "logos-penpot-reference-p0-r1-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/a86a419c52c2aee79f45012b7a5b5405f8d0531ac0fc349f77bffdf027b6d52e/_data",
+      "name": "a86a419c52c2aee79f45012b7a5b5405f8d0531ac0fc349f77bffdf027b6d52e"
+    },
+    "b516054ec1445e5b8ee5959916f0e2934486283c4eacfd2cdbc1ea16370a50d6": {
+      "container_refs": [
+        {
+          "id": "bbc46f2f019ed06d4e93b53bb03e08be80e2502f7e0c15740fe85e3c20d8801d",
+          "name": "logos-penpot-reference-p0-r1-ldap-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.volume.anonymous": ""
+      },
+      "mountpoint": "/var/lib/docker/volumes/b516054ec1445e5b8ee5959916f0e2934486283c4eacfd2cdbc1ea16370a50d6/_data",
+      "name": "b516054ec1445e5b8ee5959916f0e2934486283c4eacfd2cdbc1ea16370a50d6"
+    },
+    "logos-dev-env-01-pgdata": {
+      "container_refs": [
+        {
+          "id": "1c4cb528bda2a0bea96bb54348b7e571ddb0e138c0130e01d9792e32a984bd02",
+          "name": "logos-dev-env-01-postgres",
+          "status": "exited"
+        }
+      ],
+      "driver": "local",
+      "labels": {},
+      "mountpoint": "/var/lib/docker/volumes/logos-dev-env-01-pgdata/_data",
+      "name": "logos-dev-env-01-pgdata"
+    },
+    "logos-penpot-reference-p0-002b-r2-postgres": {
+      "container_refs": [
+        {
+          "id": "6e4fbaaf4de3d946ce5d2110feab4c66d49b4081a555368985415b6eab63c9df",
+          "name": "logos-penpot-reference-p0-002b-r2-postgres",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "e978d343c2070fbeee773476919419a6d22bf4e88187840be147d3ef7b5cbdb3",
+        "com.docker.compose.project": "logos-penpot-reference-p0-002b-r2",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "postgres-data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-002b-r2-postgres/_data",
+      "name": "logos-penpot-reference-p0-002b-r2-postgres"
+    },
+    "logos-penpot-reference-p0-mailpit": {
+      "container_refs": [
+        {
+          "id": "2ae18634bb01bc9c0a2872384daff9173be1b21b852d908f6ae14570341b91b8",
+          "name": "logos-penpot-reference-p0-mailer-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "b30e90ba9fa960e0ca1bce069eb8d5a4c8909d6f7568ff823af9b3eb371dbf81",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "mailpit_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-mailpit/_data",
+      "name": "logos-penpot-reference-p0-mailpit"
+    },
+    "logos-penpot-reference-p0-postgres": {
+      "container_refs": [
+        {
+          "id": "1866936e32025dacd338a5f8330acd458c17ad8c6646f1fef724a7f131f8af6a",
+          "name": "logos-penpot-reference-p0-postgres-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "66b6c57f10638f2e69289e2e14bb66cc2df3409963d1c97e071f3c02043a4cf2",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "postgres_data_pg18"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-postgres/_data",
+      "name": "logos-penpot-reference-p0-postgres"
+    },
+    "logos-penpot-reference-p0-r1-mailpit": {
+      "container_refs": [
+        {
+          "id": "5cedaa16caada2cde3514540dd4c1d7ee4c8cf405500bb580f79bce42aa57fea",
+          "name": "logos-penpot-reference-p0-r1-mailer-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "b137ac6633a79fe0e7db0a291d2e077fcf501d615887e7c6bd76acc6623993f9",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "mailpit_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-mailpit/_data",
+      "name": "logos-penpot-reference-p0-r1-mailpit"
+    },
+    "logos-penpot-reference-p0-r1-postgres": {
+      "container_refs": [
+        {
+          "id": "0a8964191a56660bf3ce43432ede6c7da5492bd5d5228d465b158f59435b8219",
+          "name": "logos-penpot-reference-p0-r1-postgres-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "34b5f8955e5f0ab13fba005e13dfc03133ec1d4ce61094ef00de5903319abbd0",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "postgres_data_pg18"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-postgres/_data",
+      "name": "logos-penpot-reference-p0-r1-postgres"
+    },
+    "logos-penpot-reference-p0-r1-rustfs": {
+      "container_refs": [
+        {
+          "id": "7b7dd262be82718990ad147900d88e1c72ea41799284c97509f692f80ea4b8b9",
+          "name": "logos-penpot-reference-p0-r1-rustfs-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "ef94a92200e1cb35b319108c2a284f704bf6977d3e9e084de377683761fbe64e",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "rustfs_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-rustfs/_data",
+      "name": "logos-penpot-reference-p0-r1-rustfs"
+    },
+    "logos-penpot-reference-p0-r1-user-data": {
+      "container_refs": [
+        {
+          "id": "3842c81f6b287aafc1000463c034a661955882bea49020da557d1e44d937d6c4",
+          "name": "logos-penpot-reference-p0-r1-main",
+          "status": "exited"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "1e34a05e76bba7b1e307ae58c1d0e2a7da0c0f43c00fcda64c1a935ba9325efd",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "user_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-user-data/_data",
+      "name": "logos-penpot-reference-p0-r1-user-data"
+    },
+    "logos-penpot-reference-p0-r1-valkey": {
+      "container_refs": [
+        {
+          "id": "b1c7dff8aca070328ff81b50f15a3f0b5d2cb9f610dfe07602f8acd411008279",
+          "name": "logos-penpot-reference-p0-r1-valkey-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "01e812e73b9378a036f8364960bf9728cfd76611fc44f5a195c7c4c8c8a89599",
+        "com.docker.compose.project": "logos-penpot-reference-p0-r1",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "valkey_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-r1-valkey/_data",
+      "name": "logos-penpot-reference-p0-r1-valkey"
+    },
+    "logos-penpot-reference-p0-rustfs": {
+      "container_refs": [
+        {
+          "id": "f838e767cdb0d1374cd4cb5526efb5a3f608f733ac0d51cb4a625d553a397f6e",
+          "name": "logos-penpot-reference-p0-rustfs-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "03bbe7c6d7ba00ee6c52dbd59c89689a3f791dfd517fe37cbd69a882cd317cd7",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "rustfs_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-rustfs/_data",
+      "name": "logos-penpot-reference-p0-rustfs"
+    },
+    "logos-penpot-reference-p0-user-data": {
+      "container_refs": [
+        {
+          "id": "7193f63e756e54b7f8525bc1b14622947fadc486cd046b80e8d6a7723129112c",
+          "name": "logos-penpot-reference-p0-main",
+          "status": "exited"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "cf27c69e3b128c64efc230cead53b355e7eb141aac9c07668e37a4a1ed30a70f",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "user_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-user-data/_data",
+      "name": "logos-penpot-reference-p0-user-data"
+    },
+    "logos-penpot-reference-p0-valkey": {
+      "container_refs": [
+        {
+          "id": "d13dd8aaf9831540d1fe3f3c798c6e040fdfba94b35b59329b199eccdda78b2d",
+          "name": "logos-penpot-reference-p0-valkey-1",
+          "status": "running"
+        }
+      ],
+      "driver": "local",
+      "labels": {
+        "com.docker.compose.config-hash": "1c5c2f1f8216ca871ab4f6da2a80b6f04fb578ffd9dfdada7041f02c86267104",
+        "com.docker.compose.project": "logos-penpot-reference-p0",
+        "com.docker.compose.version": "5.6.0",
+        "com.docker.compose.volume": "valkey_data"
+      },
+      "mountpoint": "/var/lib/docker/volumes/logos-penpot-reference-p0-valkey/_data",
+      "name": "logos-penpot-reference-p0-valkey"
+    },
+    "penpot_assets": {
+      "container_refs": [],
+      "driver": "local",
+      "labels": {},
+      "mountpoint": "/var/lib/docker/volumes/penpot_assets/_data",
+      "name": "penpot_assets"
+    },
+    "penpot_postgres_v15": {
+      "container_refs": [],
+      "driver": "local",
+      "labels": {},
+      "mountpoint": "/var/lib/docker/volumes/penpot_postgres_v15/_data",
+      "name": "penpot_postgres_v15"
+    }
+  }
+}

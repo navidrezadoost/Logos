@@ -1,0 +1,396 @@
+{
+  "coverage_mapping": [
+    "B5",
+    "B6",
+    "B9"
+  ],
+  "creation_procedure": "Default frame, rectangle, ellipse and text shapes created with app.common.types.shape/setup-shape and inserted with :add-obj changes.",
+  "definition": {
+    "case": "basic"
+  },
+  "expected_semantic_result": "Basic shape attributes and initialization.",
+  "fixture_id": "GF-002",
+  "invariants": [
+    "GF-002 source-backed operation output"
+  ],
+  "normalization_policy": "Stable UUIDs and omitted runtime timestamps; map keys sorted for output only; arrays and shape order preserved; float absolute tolerance 0.001; no field filtering.",
+  "reference": {
+    "commit": "aa12e5208136804cbf8f80870bd4f36c69bee438",
+    "tag": "2.19.3"
+  },
+  "reference_output": {
+    "data": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "options": {
+        "base-font-size": "16px",
+        "components-v2": true
+      },
+      "pages": [
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    "file": {
+      "features": [],
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "P0-002B fixture",
+      "revn": 0,
+      "vern": 0,
+      "version": 67
+    },
+    "objects": {
+      "00000000-0000-0000-0000-000000000000": {
+        "fills": [
+          {
+            "fill-color": "#FFFFFF",
+            "fill-opacity": 1
+          }
+        ],
+        "flip-x": null,
+        "flip-y": null,
+        "frame-id": "00000000-0000-0000-0000-000000000000",
+        "height": 0.01,
+        "hide-fill-on-export": false,
+        "id": "00000000-0000-0000-0000-000000000000",
+        "name": "Root Frame",
+        "parent-id": "00000000-0000-0000-0000-000000000000",
+        "points": [
+          {
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "x": 0.01,
+            "y": 0.0
+          },
+          {
+            "x": 0.01,
+            "y": 0.01
+          },
+          {
+            "x": 0.0,
+            "y": 0.01
+          }
+        ],
+        "proportion": 1.0,
+        "proportion-lock": false,
+        "r1": 0,
+        "r2": 0,
+        "r3": 0,
+        "r4": 0,
+        "rotation": 0,
+        "selrect": {
+          "height": 0.01,
+          "width": 0.01,
+          "x": 0,
+          "x1": 0,
+          "x2": 0.01,
+          "y": 0,
+          "y1": 0,
+          "y2": 0.01
+        },
+        "shapes": [
+          "00000000-0000-4000-8000-000000000011",
+          "00000000-0000-4000-8000-000000000012",
+          "00000000-0000-4000-8000-000000000013",
+          "00000000-0000-4000-8000-000000000014"
+        ],
+        "strokes": [],
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "transform-inverse": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "type": "frame",
+        "width": 0.01,
+        "x": 0,
+        "y": 0
+      },
+      "00000000-0000-4000-8000-000000000011": {
+        "fills": [
+          {
+            "fill-color": "#FFFFFF",
+            "fill-opacity": 1
+          }
+        ],
+        "flip-x": null,
+        "flip-y": null,
+        "frame-id": "00000000-0000-0000-0000-000000000000",
+        "height": 300,
+        "hide-fill-on-export": false,
+        "id": "00000000-0000-4000-8000-000000000011",
+        "name": "Frame",
+        "parent-id": "00000000-0000-0000-0000-000000000000",
+        "points": [
+          {
+            "x": 20.0,
+            "y": 30.0
+          },
+          {
+            "x": 420.0,
+            "y": 30.0
+          },
+          {
+            "x": 420.0,
+            "y": 330.0
+          },
+          {
+            "x": 20.0,
+            "y": 330.0
+          }
+        ],
+        "proportion": 1.0,
+        "proportion-lock": false,
+        "r1": 0,
+        "r2": 0,
+        "r3": 0,
+        "r4": 0,
+        "rotation": 0,
+        "selrect": {
+          "height": 300,
+          "width": 400,
+          "x": 20,
+          "x1": 20,
+          "x2": 420,
+          "y": 30,
+          "y1": 30,
+          "y2": 330
+        },
+        "shapes": [],
+        "strokes": [],
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "transform-inverse": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "type": "frame",
+        "width": 400,
+        "x": 20,
+        "y": 30
+      },
+      "00000000-0000-4000-8000-000000000012": {
+        "fills": [
+          {
+            "fill-color": "#336699",
+            "fill-opacity": 1
+          }
+        ],
+        "flip-x": null,
+        "flip-y": null,
+        "frame-id": "00000000-0000-0000-0000-000000000000",
+        "height": 80,
+        "id": "00000000-0000-4000-8000-000000000012",
+        "name": "Rectangle",
+        "parent-id": "00000000-0000-0000-0000-000000000000",
+        "points": [
+          {
+            "x": 40.0,
+            "y": 50.0
+          },
+          {
+            "x": 160.0,
+            "y": 50.0
+          },
+          {
+            "x": 160.0,
+            "y": 130.0
+          },
+          {
+            "x": 40.0,
+            "y": 130.0
+          }
+        ],
+        "proportion": 1.0,
+        "proportion-lock": false,
+        "r1": 0,
+        "r2": 0,
+        "r3": 0,
+        "r4": 0,
+        "rotation": 0,
+        "selrect": {
+          "height": 80,
+          "width": 120,
+          "x": 40,
+          "x1": 40,
+          "x2": 160,
+          "y": 50,
+          "y1": 50,
+          "y2": 130
+        },
+        "strokes": [],
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "transform-inverse": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "type": "rect",
+        "width": 120,
+        "x": 40,
+        "y": 50
+      },
+      "00000000-0000-4000-8000-000000000013": {
+        "fills": [
+          {
+            "fill-color": "#B1B2B5",
+            "fill-opacity": 1
+          }
+        ],
+        "flip-x": null,
+        "flip-y": null,
+        "frame-id": "00000000-0000-0000-0000-000000000000",
+        "height": 80,
+        "id": "00000000-0000-4000-8000-000000000013",
+        "name": "Ellipse",
+        "parent-id": "00000000-0000-0000-0000-000000000000",
+        "points": [
+          {
+            "x": 200.0,
+            "y": 50.0
+          },
+          {
+            "x": 280.0,
+            "y": 50.0
+          },
+          {
+            "x": 280.0,
+            "y": 130.0
+          },
+          {
+            "x": 200.0,
+            "y": 130.0
+          }
+        ],
+        "proportion": 1.0,
+        "proportion-lock": false,
+        "rotation": 0,
+        "selrect": {
+          "height": 80,
+          "width": 80,
+          "x": 200,
+          "x1": 200,
+          "x2": 280,
+          "y": 50,
+          "y1": 50,
+          "y2": 130
+        },
+        "strokes": [],
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "transform-inverse": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "type": "circle",
+        "width": 80,
+        "x": 200,
+        "y": 50
+      },
+      "00000000-0000-4000-8000-000000000014": {
+        "flip-x": null,
+        "flip-y": null,
+        "frame-id": "00000000-0000-0000-0000-000000000000",
+        "height": 40,
+        "id": "00000000-0000-4000-8000-000000000014",
+        "name": "Text",
+        "parent-id": "00000000-0000-0000-0000-000000000000",
+        "points": [
+          {
+            "x": 300.0,
+            "y": 50.0
+          },
+          {
+            "x": 400.0,
+            "y": 50.0
+          },
+          {
+            "x": 400.0,
+            "y": 90.0
+          },
+          {
+            "x": 300.0,
+            "y": 90.0
+          }
+        ],
+        "rotation": 0,
+        "selrect": {
+          "height": 40,
+          "width": 100,
+          "x": 300,
+          "x1": 300,
+          "x2": 400,
+          "y": 50,
+          "y1": 50,
+          "y2": 90
+        },
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "transform-inverse": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 0.0,
+          "f": 0.0
+        },
+        "type": "text",
+        "width": 100,
+        "x": 300,
+        "y": 50
+      }
+    },
+    "page": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Page 1"
+    }
+  },
+  "reference_sha256": "3af5250bbc1d2cda8a0df20a4098e1bbb9211472cf90eaf01be4dc3d1dc36df2",
+  "status": "ready"
+}

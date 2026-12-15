@@ -1,0 +1,219 @@
+{
+  "source_root": "/tmp/logos-native-migration",
+  "scope": [
+    "rust/logos-geometry",
+    "rust/logos-geometry-wasm",
+    "apps/geometry-playground"
+  ],
+  "excluded_directories": [
+    ".git",
+    "dist",
+    "node_modules",
+    "playwright-report",
+    "target",
+    "test-results"
+  ],
+  "files": [
+    {
+      "path": "rust/logos-geometry/Cargo.lock",
+      "sha256": "45a6f9341144ca12b3ee345b8a50f17112865e7b80f7e6b19b3a864d531b7c45",
+      "bytes": 158
+    },
+    {
+      "path": "rust/logos-geometry/Cargo.toml",
+      "sha256": "b0b5cfcc71709b21e1fb6c3a6c25b4815d8eb1565b95305c331418c8c5444b75",
+      "bytes": 267
+    },
+    {
+      "path": "rust/logos-geometry/benches/geometry_bench.rs",
+      "sha256": "5ad6e77cf537929d8bbb979460f121d39f79acd12041292b6f9d748f8adc52c7",
+      "bytes": 3163
+    },
+    {
+      "path": "rust/logos-geometry/benches/matrix_bench.rs",
+      "sha256": "7ef36e112eb3ef303f943eb0b4fd7b39819969c97434ce15d1b8f8d3400a91b0",
+      "bytes": 2677
+    },
+    {
+      "path": "rust/logos-geometry/src/bin/geometry_runner.rs",
+      "sha256": "928300799ed3328b393ca18350fdfe413e064f8409aab0098967bab5bdfe8158",
+      "bytes": 7182
+    },
+    {
+      "path": "rust/logos-geometry/src/bin/matrix_runner.rs",
+      "sha256": "54b8add3664989a62a6715eef71a153a64b8a2e4bac2c389cdd2725bdbbb374a",
+      "bytes": 2220
+    },
+    {
+      "path": "rust/logos-geometry/src/bounds.rs",
+      "sha256": "33d1d6bc2c5bc7a37f4a8c97be01aeeb43bc3cf697af092fdf1723f06045959c",
+      "bytes": 1414
+    },
+    {
+      "path": "rust/logos-geometry/src/lib.rs",
+      "sha256": "0fe3f8505f70629a845c842a27b061fcb83d9fd3918c795f255b674792c67863",
+      "bytes": 231
+    },
+    {
+      "path": "rust/logos-geometry/src/matrix.rs",
+      "sha256": "4a17188d5b820ff00a84b88750a736f7d482a07510b4ffa81754d43de418f968",
+      "bytes": 3055
+    },
+    {
+      "path": "rust/logos-geometry/src/point.rs",
+      "sha256": "8a4a085c3cb17ca6e4bf0200b11fd1a120677bc124d0fc5a26f6f8ac9b3c1286",
+      "bytes": 1470
+    },
+    {
+      "path": "rust/logos-geometry/src/rect.rs",
+      "sha256": "3c9357240a15f659e9ec603d6d114ace9c6b36c1d9a4786b78a4468e04581373",
+      "bytes": 6867
+    },
+    {
+      "path": "rust/logos-geometry/tests/geometry_domain.rs",
+      "sha256": "7353242993879bb13c10ab26e45577dd6ebaacfb4f25800249653c6aea8bcd3e",
+      "bytes": 2647
+    },
+    {
+      "path": "rust/logos-geometry/tests/geometry_properties.rs",
+      "sha256": "708af7c7b9d423f21a1244a258e6e143909755b4756a1f1fd0b8cf99de15fc6a",
+      "bytes": 3911
+    },
+    {
+      "path": "rust/logos-geometry/tests/matrix_edge_cases.rs",
+      "sha256": "aaf4e303716bdfeba3651aa5289f479baa82eb00ef9fbe025da68187cb804db7",
+      "bytes": 896
+    },
+    {
+      "path": "rust/logos-geometry/tests/matrix_properties.rs",
+      "sha256": "c08015b80d23d23200af39486b511f2b1a8afc64f20d5bbd5848ad3dae319f1e",
+      "bytes": 2648
+    },
+    {
+      "path": "rust/logos-geometry/tests/matrix_reference.rs",
+      "sha256": "4ff2d51ee8a5d28da218ef7dc92b3daf5baf3f8afdffba989266784c4f576525",
+      "bytes": 961
+    },
+    {
+      "path": "rust/logos-geometry-wasm/Cargo.lock",
+      "sha256": "18036888b0b1b854b4dd9df4d41c999ef1d541b52e33edd3b10495530562e770",
+      "bytes": 3066
+    },
+    {
+      "path": "rust/logos-geometry-wasm/Cargo.toml",
+      "sha256": "0169f4c7dedfc272f2a1cbdfee70e153f6bba3518ac069e2d66d441682eb7810",
+      "bytes": 258
+    },
+    {
+      "path": "rust/logos-geometry-wasm/build.rs",
+      "sha256": "abe90bb059857e904715866d25a18a7ede123ca8cf6641d7f863b28db65f4ea1",
+      "bytes": 288
+    },
+    {
+      "path": "rust/logos-geometry-wasm/src/lib.rs",
+      "sha256": "1fb41b37eca0e5c05e1c2130111e3a1d828eeb29c7322c4b914c47b3852a90f0",
+      "bytes": 10323
+    },
+    {
+      "path": "apps/geometry-playground/README.md",
+      "sha256": "0d45b83e7298d952bcaa6e4d202c46c195fdfad18c6cd7d035ff465ea14d78a5",
+      "bytes": 1880
+    },
+    {
+      "path": "apps/geometry-playground/index.html",
+      "sha256": "c465f400ed316d004fb5b5d21d16af16b33c127211c91c378ae2d182e9183b20",
+      "bytes": 355
+    },
+    {
+      "path": "apps/geometry-playground/package.json",
+      "sha256": "b063971985598ea32962147aefa82806bd69b77579a20c346c93059eb5f3e7cd",
+      "bytes": 769
+    },
+    {
+      "path": "apps/geometry-playground/playwright.config.ts",
+      "sha256": "82469feb35a48911dec531f31a43d5d5e763ba34c579c6d0cd005e77688f37cb",
+      "bytes": 423
+    },
+    {
+      "path": "apps/geometry-playground/pnpm-lock.yaml",
+      "sha256": "9f174e2a52be00a1215eb0a30395172d920913ec1ac87bd216db860a06512186",
+      "bytes": 19747
+    },
+    {
+      "path": "apps/geometry-playground/scripts/browser-smoke.mjs",
+      "sha256": "70c25a4254eb9b790c3998d9e6d0a75ad5ad4a0665fded2b4a9f78a1ca0c91bb",
+      "bytes": 1415
+    },
+    {
+      "path": "apps/geometry-playground/scripts/build-wasm.mjs",
+      "sha256": "ce38ffb9cf9db79fb3bb5281377fa14856052d5884a82f7ae2064ed2eee3d82d",
+      "bytes": 3199
+    },
+    {
+      "path": "apps/geometry-playground/scripts/run-e2e.mjs",
+      "sha256": "8bb8d3e36358b5d39bb2e71d1b4b86dd1d9c01c1248c168514d49dbcc42b21a8",
+      "bytes": 1279
+    },
+    {
+      "path": "apps/geometry-playground/src/App.tsx",
+      "sha256": "a1568a1b00ca0c2201e5958dbde499cd07773249352c6447985b083119a4741a",
+      "bytes": 25898
+    },
+    {
+      "path": "apps/geometry-playground/src/main.tsx",
+      "sha256": "a85c901d00b446ca1bea89b9c224a53d1075c52995933ede6d7ac1d9d2060891",
+      "bytes": 235
+    },
+    {
+      "path": "apps/geometry-playground/src/styles.css",
+      "sha256": "5970a9c2dcfee816c95d5c78c8125fbaaf1e6a65a2c6833f90d9932c667c6b32",
+      "bytes": 12365
+    },
+    {
+      "path": "apps/geometry-playground/src/wasm/build-info.json",
+      "sha256": "56d75a21130936b1da0a72eb0936de28d86388a0b314521ec7579f3f27b73faa",
+      "bytes": 277
+    },
+    {
+      "path": "apps/geometry-playground/src/wasm/client.ts",
+      "sha256": "ea650ea05eef041e4154437cee860e7b2147704585ffe7bf2487ea54bbf1abd0",
+      "bytes": 3769
+    },
+    {
+      "path": "apps/geometry-playground/src/wasm/pkg/logos_geometry_wasm.d.ts",
+      "sha256": "beb5fa1f04c12d136523dc04aa76b753a6b1d98058dcd6f1d350fffa92d78cdd",
+      "bytes": 4166
+    },
+    {
+      "path": "apps/geometry-playground/src/wasm/pkg/logos_geometry_wasm.js",
+      "sha256": "6e79c583fbe9f213d7b2da5649567414f6b45c7f2e38b697c0403da174478ccf",
+      "bytes": 11778
+    },
+    {
+      "path": "apps/geometry-playground/src/wasm/pkg/logos_geometry_wasm_bg.wasm",
+      "sha256": "9b9a626e6188204da5c321bf01f10e598ce43fc921bbe6e24934b18a3a880752",
+      "bytes": 45024
+    },
+    {
+      "path": "apps/geometry-playground/src/wasm/pkg/logos_geometry_wasm_bg.wasm.d.ts",
+      "sha256": "c6a6d210a6196ee9cfb5462a40aabd67b834e086404096a2e37dfb199bd3f790",
+      "bytes": 1721
+    },
+    {
+      "path": "apps/geometry-playground/tests/geometry-playground.spec.ts",
+      "sha256": "462de22794fff4cca6b51e835680129086e2ab16f3f22b70316e60ae583ee3be",
+      "bytes": 11715
+    },
+    {
+      "path": "apps/geometry-playground/tsconfig.json",
+      "sha256": "4f69c6a82cd9a8fb3b2f3dcee94b18e1cd2ab759da61a04175043985923fa46f",
+      "bytes": 622
+    },
+    {
+      "path": "apps/geometry-playground/vite.config.ts",
+      "sha256": "e71e8d492016b4e018321d28fac16a5c68f7bf5864ee0f0f2177a966bc060d71",
+      "bytes": 263
+    }
+  ],
+  "file_count": 40
+}
