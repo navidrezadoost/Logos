@@ -62,6 +62,12 @@
             :hint hint
             :context (not-empty extra)))
 
+(defn- check-review-not-merged!
+  [review]
+  (when (= "merged" (:status review))
+    (review-failure! :review-merged
+                     "a completed merge review is terminal")))
+
 ;; --- SQL
 
 (def ^:private sql:get-review
@@ -524,6 +530,11 @@
       (review-failure! :review-inactive
                        "both branches must be active"))
 
+    ;; Serialize active-review and generation checks for one source branch.
+    ;; The unique generation index remains the final database invariant, while
+    ;; this lock turns a racing duplicate into the normal domain conflict.
+    (db/xact-lock! conn source-branch-id)
+
     (when (db/exec-one! conn [sql:get-active-review-for-pair
                               source-branch-id target-branch-id])
       (review-failure! :review-exists
@@ -635,6 +646,7 @@
     (check-manager! cfg profile-id (:file-id review))
     (when (= "cancelled" (:status review))
       (review-failure! :review-cancelled "the review is cancelled"))
+    (check-review-not-merged! review)
     (let [reviewer (resolve-reviewer! cfg conn {:email email
                                                 :requester-id (:requester-id review)
                                                 :file-id (:file-id review)})
@@ -690,6 +702,7 @@
     (when-not (manager? cfg profile-id (:file-id review))
       (review-failure! :review-reviewer-ineligible
                        "the reviewer no longer holds review authority"))
+    (check-review-not-merged! review)
     (let [timestamp (ct/now)
           updated   (db/exec-one! conn [sql:set-review-status
                                         "changes-requested"
@@ -732,6 +745,7 @@
     (check-edit! cfg profile-id (:source-file-id review))
     (when (= "cancelled" (:status review))
       (review-failure! :review-cancelled "the review is cancelled"))
+    (check-review-not-merged! review)
     (let [preview (logos/preview-result cfg conn profile-id
                                         (:source-branch-id review)
                                         (:target-branch-id review))]
@@ -919,6 +933,7 @@
         (when-not (or (= profile-id (:requester-id review))
                       (manager? cfg profile-id (:file-id review)))
           (not-found!))
+        (check-review-not-merged! review)
         (let [timestamp (ct/now)
               updated   (db/exec-one! conn [sql:set-review-status
                                             "cancelled"

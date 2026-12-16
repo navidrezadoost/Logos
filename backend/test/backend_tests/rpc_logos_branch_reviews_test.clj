@@ -327,6 +327,51 @@
       (t/is (= ["created"] (mapv :event-type (:events read))))
       (t/is (= 1 (event-count (:id review)))))))
 
+(t/deftest concurrent-review-creation-returns-one-domain-conflict
+  (let [{:keys [owner file branch]} (org-fixture)
+        original-preview logos/preview-result
+        first-preview   (java.util.concurrent.CountDownLatch. 1)
+        second-preview  (java.util.concurrent.CountDownLatch. 1)
+        release-preview (java.util.concurrent.CountDownLatch. 1)
+        preview-count   (atom 0)]
+    (with-redefs [logos/preview-result
+                  (fn [& args]
+                    (case (swap! preview-count inc)
+                      1 (.countDown first-preview)
+                      2 (.countDown second-preview)
+                      nil)
+                    (.await release-preview 10 java.util.concurrent.TimeUnit/SECONDS)
+                    (apply original-preview args))]
+      (let [first-call  (future
+                          (create-review! owner (:id branch) (:id file)))
+            entered?    (.await first-preview 5 java.util.concurrent.TimeUnit/SECONDS)
+            second-call (future
+                          (create-review! owner (:id branch) (:id file)))]
+        (t/is entered? "the first request reaches preview")
+        ;; The first transaction holds the source lock while paused in preview.
+        ;; An unsynchronized implementation lets the second request reach the
+        ;; same point; the fixed implementation keeps it before preview.
+        (t/is (not (.await second-preview 250 java.util.concurrent.TimeUnit/MILLISECONDS))
+              "the competing request waits before preview while source is locked")
+        (.countDown release-preview)
+        (let [results [(deref first-call 20000 ::timeout)
+                       (deref second-call 20000 ::timeout)]
+              success (filter :result results)
+              errors  (filter :error results)
+              rows    (exec! "SELECT id, generation, status
+                                FROM logos_branch_review
+                               WHERE source_branch_id = ? AND target_branch_id = ?"
+                             (:id branch) (:id file))]
+          (t/is (not-any? #{::timeout} results) (pr-str results))
+          (t/is (= 1 (count success)) (pr-str results))
+          (t/is (= 1 (count errors)) (pr-str results))
+          (t/is (th/ex-of-code? (:error (first errors)) :review-exists)
+                "the losing request returns a domain conflict, not a SQL error")
+          (t/is (= [{:generation 1 :status "open"}]
+                   (mapv #(select-keys % [:generation :status]) rows)))
+          (t/is (= 1 (event-count (get-in (first success) [:result :id])))
+                "only the winning request writes its creation event"))))))
+
 ;; ---------------------------------------------------------------------------
 ;; 2. Creation denials
 ;; ---------------------------------------------------------------------------
