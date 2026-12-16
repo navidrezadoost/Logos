@@ -830,6 +830,14 @@
     (doseq [id (sort-by str [(:source-file-id review) (:target-file-id review)])]
       (db/xact-lock! conn id))
 
+    ;; Project-grant writers lock this row before changing reviewer authority.
+    ;; Take the matching shared lock after the file locks, then re-check so a
+    ;; demotion committed while approval waited cannot authorize this decision.
+    (logos/lock-merge-project-row! cfg conn (:file-id review))
+    (when-not (manager? cfg profile-id (:file-id review))
+      (review-failure! :review-reviewer-ineligible
+                       "the reviewer no longer holds review authority"))
+
     (let [ctx (logos/get-pair-context conn (:source-branch-id review)
                                       (:target-branch-id review))]
       (when-not ctx
