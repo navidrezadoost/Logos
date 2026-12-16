@@ -1256,6 +1256,16 @@
                 ::rpc/profile-id (:id profile)
                 :handoff-id handoff-id}))
 
+(defn- accept-handoff! [profile handoff-id]
+  (th/command! {::th/type :accept-logos-branch-handoff
+                ::rpc/profile-id (:id profile)
+                :handoff-id handoff-id}))
+
+(defn- cancel-handoff! [profile handoff-id]
+  (th/command! {::th/type :cancel-logos-branch-handoff
+                ::rpc/profile-id (:id profile)
+                :handoff-id handoff-id}))
+
 (defn- get-handoff! [profile handoff-id]
   (th/command! {::th/type :get-logos-branch-handoff
                 ::rpc/profile-id (:id profile)
@@ -1265,6 +1275,14 @@
   (th/command! {::th/type :get-logos-branch-handoffs
                 ::rpc/profile-id (:id profile)
                 :review-id review-id}))
+
+(defn- handoff-row [handoff-id]
+  (exec-one! "SELECT * FROM logos_branch_handoff WHERE id = ?" handoff-id))
+
+(defn- handoff-events [handoff-id]
+  (exec! "SELECT * FROM logos_branch_handoff_event
+           WHERE handoff_id = ? ORDER BY created_at ASC, id ASC"
+         handoff-id))
 
 (defn- approved-review-fixture
   "An approved review on a branch that has a real revision, plus the reviewer
@@ -1360,14 +1378,230 @@
     (t/is (th/ex-of-code? (:error (acknowledge-handoff! viewer (:id handoff)))
                           :object-not-found))))
 
+(t/deftest handoff-acceptance-is-explicit-and-developer-only
+  (let [{:keys [owner reviewer developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    ;; Assignment and management authority do not substitute for developer
+    ;; acknowledgment and acceptance.
+    (t/is (th/ex-of-code? (:error (accept-handoff! owner (:id handoff)))
+                          :object-not-found))
+    (t/is (th/ex-of-code? (:error (accept-handoff! developer (:id handoff)))
+                          :handoff-not-acknowledged))
+    (acknowledge-handoff! developer (:id handoff))
+    (let [accepted (:result (accept-handoff! developer (:id handoff)))
+          events   (handoff-events (:id handoff))
+          row      (handoff-row (:id handoff))]
+      (t/is (= "accepted" (:status accepted)))
+      (t/is (= "accepted" (:effective-status accepted)))
+      (t/is (= (:id developer) (:accepted-by row)))
+      (t/is (some? (:accepted-at row)))
+      (t/is (= ["created" "developer-assigned" "acknowledged" "accepted"]
+               (mapv :event-type events)))
+      (t/is (= (:id developer) (:actor-id (last events))))
+      (t/is (= (:id developer) (:to-developer-id (last events))))
+      ;; Acceptance is an idempotent retry and does not add a second decision.
+      (t/is (= "accepted" (:status (:result (accept-handoff! developer (:id handoff))))))
+      (t/is (= 4 (count (handoff-events (:id handoff)))))
+      (t/is (th/ex-of-code? (:error (assign-handoff-developer! owner
+                                                                  (:id handoff)
+                                                                  (:email reviewer)))
+                            :handoff-not-assignable)))))
+
+(t/deftest accepted-handoff-cannot-be-cancelled
+  (let [{:keys [owner developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (acknowledge-handoff! developer (:id handoff))
+    (accept-handoff! developer (:id handoff))
+    (let [events-before (handoff-events (:id handoff))
+          out (cancel-handoff! owner (:id handoff))]
+      (t/is (th/ex-of-code? (:error out) :handoff-terminal))
+      (t/is (= "accepted" (:status (handoff-row (:id handoff)))))
+      (t/is (= events-before (handoff-events (:id handoff)))))))
+
+(t/deftest handoff-cancellation-works-from-draft-and-requested
+  (let [{:keys [owner reviewer developer review]} (approved-review-fixture)
+        draft (:result (create-handoff! owner (:id review) "draft"))]
+    (t/is (= "cancelled" (:status (:result (cancel-handoff! owner (:id draft))))))
+    (let [replacement (:result (create-handoff! owner (:id review) "requested"))]
+      (let [requested (:result (assign-handoff-developer! owner (:id replacement)
+                                                          (:email developer)))]
+        (t/is (= "requested" (:status requested))))
+      (t/is (= "cancelled"
+               (:status (:result (cancel-handoff! reviewer (:id replacement))))))
+      (let [acknowledged (:result (create-handoff! owner (:id review) "acknowledged"))]
+        (assign-handoff-developer! owner (:id acknowledged) (:email developer))
+        (acknowledge-handoff! developer (:id acknowledged))
+        (t/is (= "acknowledged" (:status (handoff-row (:id acknowledged)))))
+        (t/is (= "cancelled"
+                 (:status (:result (cancel-handoff! owner (:id acknowledged))))))))))
+
+(t/deftest cancellation-racing-with-acknowledgment-remains-terminal
+  (let [{:keys [owner developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (let [holder (open-lock-holder)]
+      (try
+        (db/exec-one! holder ["BEGIN"])
+        (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                               WHERE id = ? FOR UPDATE" (:id review)])
+        (let [start (java.util.concurrent.CountDownLatch. 1)
+              ack (future (.await start) (acknowledge-handoff! developer (:id handoff)))
+              cancel (future (.await start) (cancel-handoff! owner (:id handoff)))]
+          (.countDown start)
+          (t/is (= 2 (wait-for-blocked-backends 2)))
+          (db/exec-one! holder ["COMMIT"])
+          (let [ack-out (deref ack 20000 ::timeout)
+                cancel-out (deref cancel 20000 ::timeout)
+                events (handoff-events (:id handoff))]
+            (t/is (not= ::timeout ack-out))
+            (t/is (not= ::timeout cancel-out))
+            (t/is (nil? (:error cancel-out)))
+            (when (:error ack-out)
+              (t/is (th/ex-of-code? (:error ack-out) :handoff-not-requested)))
+            (t/is (= "cancelled" (:status (handoff-row (:id handoff)))))
+            (t/is (= 1 (count (filter #(= "cancelled" (:event-type %)) events))))
+            (t/is (not-any? #(= "accepted" (:event-type %)) events))))
+        (finally
+          (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+          (.close holder))))))
+
+(t/deftest cancellation-racing-with-reassignment-remains-terminal
+  (let [{:keys [owner project developer review]} (approved-review-fixture)
+        replacement (th/create-profile* 8 {:is-active true})
+        _            (grant-project! (:id project) (:id replacement) "project-editor")
+        handoff      (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (let [holder (open-lock-holder)]
+      (try
+        (db/exec-one! holder ["BEGIN"])
+        (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                               WHERE id = ? FOR UPDATE" (:id review)])
+        (let [start (java.util.concurrent.CountDownLatch. 1)
+              reassignment (future (.await start)
+                                   (assign-handoff-developer! owner (:id handoff)
+                                                              (:email replacement)))
+              cancellation (future (.await start)
+                                   (cancel-handoff! owner (:id handoff)))]
+          (.countDown start)
+          (t/is (= 2 (wait-for-blocked-backends 2)))
+          (db/exec-one! holder ["COMMIT"])
+          (let [reassigned (deref reassignment 20000 ::timeout)
+                cancelled (deref cancellation 20000 ::timeout)]
+            (t/is (not= ::timeout reassigned))
+            (t/is (not= ::timeout cancelled))
+            (t/is (nil? (:error cancelled)))
+            (when (:error reassigned)
+              (t/is (th/ex-of-code? (:error reassigned) :handoff-not-assignable)))
+            (t/is (= "cancelled" (:status (handoff-row (:id handoff)))))
+            (t/is (= 1 (count (filter #(= "cancelled" (:event-type %))
+                                      (handoff-events (:id handoff))))))))
+        (finally
+          (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+          (.close holder))))))
+
+(t/deftest handoff-reassignment-revokes-acknowledgment-and-preserves-history
+  (let [{:keys [owner project developer review]} (approved-review-fixture)
+        replacement (th/create-profile* 8 {:is-active true})
+        _            (grant-project! (:id project) (:id replacement)
+                                     "project-editor")
+        handoff      (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (acknowledge-handoff! developer (:id handoff))
+    (let [reassigned (:result (assign-handoff-developer! owner (:id handoff)
+                                                         (:email replacement)))
+          events     (handoff-events (:id handoff))]
+      (t/is (= "requested" (:status reassigned)))
+      (t/is (= (:id replacement) (:developer-id reassigned)))
+      (t/is (nil? (:acknowledged-at reassigned)))
+      (t/is (nil? (:acknowledged-by reassigned)))
+      (t/is (= ["created" "developer-assigned" "acknowledged"
+                "developer-reassigned"]
+               (mapv :event-type events)))
+      (t/is (= (:id developer) (:actor-id (nth events 2))))
+      (t/is (= (:id developer) (:from-developer-id (last events))))
+      (t/is (= (:id replacement) (:to-developer-id (last events))))
+      (t/is (th/ex-of-code? (:error (accept-handoff! developer (:id handoff)))
+                            :object-not-found))
+      (t/is (th/ex-of-code? (:error (accept-handoff! replacement (:id handoff)))
+                            :handoff-not-acknowledged))
+      (acknowledge-handoff! replacement (:id handoff))
+      (t/is (= "accepted"
+               (:status (:result (accept-handoff! replacement (:id handoff)))))))))
+
+(t/deftest revoked-developer-cannot-accept-acknowledged-handoff
+  (let [{:keys [owner project developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (acknowledge-handoff! developer (:id handoff))
+    (let [revoked (th/command! {::th/type :delete-logos-organization-project-grant
+                                ::rpc/profile-id (:id owner)
+                                :project-id (:id project)
+                                :email (:email developer)})]
+      (t/is (nil? (:error revoked)))
+      (t/is (th/ex-of-code? (:error (accept-handoff! developer (:id handoff)))
+                            :object-not-found))
+      (t/is (= "acknowledged" (:status (handoff-row (:id handoff)))))
+      (t/is (not-any? #(= "accepted" (:event-type %))
+                      (handoff-events (:id handoff)))))))
+
+(t/deftest handoff-cancellation-is-authorized-idempotent-and-terminal
+  (let [{:keys [owner reviewer developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (acknowledge-handoff! developer (:id handoff))
+    ;; Developer assignment does not grant cancellation authority.
+    (t/is (th/ex-of-code? (:error (cancel-handoff! developer (:id handoff)))
+                          :object-not-found))
+    (let [cancelled (:result (cancel-handoff! owner (:id handoff)))
+          events    (handoff-events (:id handoff))
+          row       (handoff-row (:id handoff))]
+      (t/is (= "cancelled" (:status cancelled)))
+      (t/is (= (:id owner) (:cancelled-by row)))
+      (t/is (some? (:cancelled-at row)))
+      (t/is (= (:id owner) (:actor-id (last events))))
+      (t/is (= "cancelled" (:to-status (last events))))
+      (t/is (= "cancelled" (:status (:result (cancel-handoff! owner (:id handoff))))))
+      (t/is (= 4 (count (handoff-events (:id handoff)))))
+      (t/is (th/ex-of-code? (:error (assign-handoff-developer! owner
+                                                                  (:id handoff)
+                                                                  (:email reviewer)))
+                            :handoff-not-assignable)))))
+
+(t/deftest handoff-cancel-by-manager-does-not-allow-unassigned-manager-to-accept
+  (let [{:keys [owner reviewer developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (t/is (th/ex-of-code? (:error (accept-handoff! reviewer (:id handoff)))
+                          :object-not-found))
+    (t/is (= "cancelled" (:status (:result (cancel-handoff! reviewer (:id handoff))))))))
+
+(t/deftest handoff-stales-after-review-resubmission
+  (let [{:keys [owner reviewer developer review]} (approved-review-fixture)
+        handoff (:result (create-handoff! owner (:id review) "spec"))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (acknowledge-handoff! developer (:id handoff))
+    (t/is (nil? (:error (request-changes! reviewer (:id review) "revise"))))
+    (t/is (nil? (:error (resubmit! owner (:id review)))))
+    (let [reloaded (:result (get-handoff! owner (:id handoff)))]
+      (t/is (true? (:stale? reloaded)))
+      (t/is (= "stale" (:effective-status reloaded)))
+      (t/is (some #{"review-not-approved" "review-generation-changed"}
+                  (:blockers reloaded)))
+      (t/is (th/ex-of-code? (:error (accept-handoff! developer (:id handoff)))
+                            :handoff-stale)))))
+
 (t/deftest handoff-verified-artifact-requires-reference
   (let [{:keys [owner review]} (approved-review-fixture)]
-    ;; Claiming a verified artifact without a reference is rejected.
+    ;; The reference is not an independent verifier, with or without a digest.
     (t/is (th/ex-of-code? (:error (create-handoff! owner (:id review) "spec"
                                                     "verified" nil))
                           :handoff-verified-needs-reference))
-    ;; With a reference it is accepted and recorded.
+    (t/is (th/ex-of-code? (:error (create-handoff! owner (:id review) "spec"
+                                                    "verified" "sha256:deadbeef"))
+                          :handoff-artifact-unverified))
     (let [handoff (:result (create-handoff! owner (:id review) "spec"
-                                            "verified" "sha256:deadbeef"))]
-      (t/is (= "verified" (:artifact-status handoff)))
+                                            "not-verified" "sha256:deadbeef"))]
+      (t/is (= "not-verified" (:artifact-status handoff)))
       (t/is (= "sha256:deadbeef" (:artifact-reference handoff))))))

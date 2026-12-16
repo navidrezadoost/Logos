@@ -164,6 +164,44 @@
                 :review-id review-id
                 :generation generation}))
 
+(defn- create-handoff!
+  [profile review-id]
+  (th/command! {::th/type :create-logos-branch-handoff
+                ::rpc/profile-id (:id profile)
+                :review-id review-id
+                :spec "Implement the approved changes"}))
+
+(defn- assign-handoff-developer!
+  [profile handoff-id email]
+  (th/command! {::th/type :assign-logos-branch-handoff-developer
+                ::rpc/profile-id (:id profile)
+                :handoff-id handoff-id
+                :email email}))
+
+(defn- acknowledge-handoff!
+  [profile handoff-id]
+  (th/command! {::th/type :acknowledge-logos-branch-handoff
+                ::rpc/profile-id (:id profile)
+                :handoff-id handoff-id}))
+
+(defn- accept-handoff!
+  [profile handoff-id]
+  (th/command! {::th/type :accept-logos-branch-handoff
+                ::rpc/profile-id (:id profile)
+                :handoff-id handoff-id}))
+
+(defn- cancel-handoff!
+  [profile handoff-id]
+  (th/command! {::th/type :cancel-logos-branch-handoff
+                ::rpc/profile-id (:id profile)
+                :handoff-id handoff-id}))
+
+(defn- handoff-events
+  [handoff-id]
+  (exec! "SELECT * FROM logos_branch_handoff_event
+           WHERE handoff_id = ? ORDER BY created_at ASC, id ASC"
+         handoff-id))
+
 (defn- review-row
   [review-id]
   (exec-one! "SELECT * FROM logos_branch_review WHERE id = ?" review-id))
@@ -542,6 +580,206 @@
           "completed-merge replay does not alter its durable witnesses")
     (t/is (= ["created" "reviewer-assigned" "approved" "merged"]
              (event-types (:id review))))))
+
+(t/deftest unaccepted-handoff-blocks-approved-main-merge
+  (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
+        developer (th/create-profile* 3 {:is-active true})
+        _         (grant-project! (:id project) (:id developer) "project-editor")
+        _         (rename-page! owner (:branch-file-id branch)
+                                (default-page-id (:id file)) "reviewed")
+        review    (approved-review! fx)
+        page-id (default-page-id (:id file))
+        handoff (:result (create-handoff! owner (:id review)))
+        _       (assign-handoff-developer! owner (:id handoff)
+                                            (:email developer))
+        _       (acknowledge-handoff! developer (:id handoff))
+        before  (terminal-witness (:id review) (:id file) page-id)
+        result  (execute-merge! owner (:id review) (:generation review))]
+    (t/is (th/ex-of-code? (:error result) :handoff-not-accepted))
+    (t/is (= before (terminal-witness (:id review) (:id file) page-id)))
+    (t/is (= ["created" "developer-assigned" "acknowledged"]
+             (mapv :event-type (handoff-events (:id handoff)))))))
+
+(t/deftest cancelled-handoff-requires-an-accepted-replacement
+  (let [{:keys [owner project file branch] :as fx} (fixture)
+        developer (th/create-profile* 3 {:is-active true})
+        _         (grant-project! (:id project) (:id developer) "project-editor")
+        _         (rename-page! owner (:branch-file-id branch)
+                                (default-page-id (:id file)) "reviewed")
+        review  (approved-review! fx)
+        page-id (default-page-id (:id file))
+        first*  (:result (create-handoff! owner (:id review)))]
+    (assign-handoff-developer! owner (:id first*) (:email developer))
+    (cancel-handoff! owner (:id first*))
+    (let [blocked (execute-merge! owner (:id review) (:generation review))]
+      (t/is (th/ex-of-code? (:error blocked) :handoff-not-accepted))
+      (t/is (= 0 (count (ledger-rows)))))
+    (let [replacement (create-handoff! owner (:id review))
+          handoff (:result replacement)]
+      (t/is (nil? (:error replacement)))
+      (assign-handoff-developer! owner (:id handoff) (:email developer))
+      (acknowledge-handoff! developer (:id handoff))
+      (accept-handoff! developer (:id handoff))
+      (let [merged (execute-merge! owner (:id review) (:generation review))]
+        (t/is (= "ok" (get-in merged [:result :status])) (pr-str merged))
+        (t/is (= 1 (count (ledger-rows))))
+        (t/is (= "accepted" (:status (exec-one!
+                                       "SELECT status FROM logos_branch_handoff WHERE id = ?"
+                                       (:id handoff)))))))))
+
+(t/deftest handoff-from-prior-review-generation-cannot-unlock-merge
+  (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
+        developer (th/create-profile* 3 {:is-active true})
+        _         (grant-project! (:id project) (:id developer) "project-editor")
+        page-id   (default-page-id (:id file))
+        _         (rename-page! owner (:branch-file-id branch) page-id "v1")
+        review    (approved-review! fx)
+        old       (:result (create-handoff! owner (:id review)))]
+    (assign-handoff-developer! owner (:id old) (:email developer))
+    (acknowledge-handoff! developer (:id old))
+    (accept-handoff! developer (:id old))
+    (request-changes! reviewer (:id review) "update the reviewed design")
+    (let [resubmitted (:result (th/command! {::th/type :resubmit-logos-branch-review
+                                             ::rpc/profile-id (:id owner)
+                                             :review-id (:id review)}))]
+      (assign-reviewer! owner (:id review) (:email reviewer))
+      (approve! reviewer (:id review) (:generation resubmitted))
+      (t/is (th/ex-of-code? (:error (execute-merge! owner (:id review)
+                                                    (:generation resubmitted)))
+                            :handoff-stale))
+      (let [replacement (:result (create-handoff! owner (:id review)))]
+        (assign-handoff-developer! owner (:id replacement) (:email developer))
+        (acknowledge-handoff! developer (:id replacement))
+        (accept-handoff! developer (:id replacement))
+        (t/is (= "ok" (get-in (execute-merge! owner (:id review)
+                                              (:generation resubmitted))
+                              [:result :status])))))))
+
+(t/deftest concurrent-handoff-acceptance-and-cancellation-have-one-terminal-winner
+  (let [{:keys [owner project file branch] :as fx} (fixture)
+        developer (th/create-profile* 3 {:is-active true})
+        _         (grant-project! (:id project) (:id developer) "project-editor")
+        _         (rename-page! owner (:branch-file-id branch)
+                                (default-page-id (:id file)) "reviewed")
+        review    (approved-review! fx)
+        handoff   (:result (create-handoff! owner (:id review)))]
+    (assign-handoff-developer! owner (:id handoff) (:email developer))
+    (acknowledge-handoff! developer (:id handoff))
+    (let [holder (db/open th/*pool*)]
+      (try
+        (db/exec-one! holder ["BEGIN"])
+        (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                               WHERE id = ? FOR UPDATE" (:id review)])
+        (let [start (java.util.concurrent.CountDownLatch. 1)
+              accepting (future (.await start)
+                                (accept-handoff! developer (:id handoff)))
+              cancelling (future (.await start)
+                                 (cancel-handoff! owner (:id handoff)))]
+          (.countDown start)
+          (t/is (= 2 (wait-for-blocked-review-calls 2)))
+          (db/exec-one! holder ["COMMIT"])
+          (let [accepted (deref accepting 20000 ::timeout)
+                cancelled (deref cancelling 20000 ::timeout)
+                row (exec-one! "SELECT status FROM logos_branch_handoff WHERE id = ?"
+                               (:id handoff))
+                events (handoff-events (:id handoff))]
+            (t/is (not= ::timeout accepted))
+            (t/is (not= ::timeout cancelled))
+            (if (= "accepted" (:status row))
+              (do
+                (t/is (nil? (:error accepted)) (pr-str accepted))
+                (t/is (th/ex-of-code? (:error cancelled) :handoff-terminal))
+                (t/is (= 1 (count (filter #(= "accepted" (:event-type %)) events))))
+                (t/is (not-any? #(= "cancelled" (:event-type %)) events)))
+              (do
+                (t/is (= "cancelled" (:status row)))
+                (t/is (nil? (:error cancelled)) (pr-str cancelled))
+                (t/is (th/ex-of-code? (:error accepted) :handoff-not-acknowledged))
+                (t/is (= 1 (count (filter #(= "cancelled" (:event-type %)) events))))
+                (t/is (not-any? #(= "accepted" (:event-type %)) events))))))
+        (finally
+          (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+          (.close holder))))))
+
+(t/deftest concurrent-handoff-cancellation-and-main-merge-fail-closed
+  (let [{:keys [owner project file branch] :as fx} (fixture)
+        developer (th/create-profile* 3 {:is-active true})
+        _         (grant-project! (:id project) (:id developer) "project-editor")
+        page-id   (default-page-id (:id file))
+        _         (rename-page! owner (:branch-file-id branch) page-id "reviewed")
+        review    (approved-review! fx)
+        handoff   (:result (create-handoff! owner (:id review)))
+        _         (assign-handoff-developer! owner (:id handoff) (:email developer))
+        _         (acknowledge-handoff! developer (:id handoff))
+        before    (terminal-witness (:id review) (:id file) page-id)
+        holder    (db/open th/*pool*)]
+    (try
+      (db/exec-one! holder ["BEGIN"])
+      (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                             WHERE id = ? FOR UPDATE" (:id review)])
+      (let [start (java.util.concurrent.CountDownLatch. 1)
+            merging (future (.await start)
+                            (execute-merge! owner (:id review) (:generation review)))
+            cancelling (future (.await start)
+                               (cancel-handoff! owner (:id handoff)))]
+        (.countDown start)
+        (t/is (= 2 (wait-for-blocked-review-calls 2)))
+        (db/exec-one! holder ["COMMIT"])
+        (let [merge-out (deref merging 20000 ::timeout)
+              cancel-out (deref cancelling 20000 ::timeout)]
+          (t/is (not= ::timeout merge-out))
+          (t/is (not= ::timeout cancel-out))
+          (t/is (th/ex-of-code? (:error merge-out) :handoff-not-accepted)
+                (pr-str merge-out))
+          (t/is (nil? (:error cancel-out)) (pr-str cancel-out))
+          (t/is (= "cancelled" (:status (exec-one!
+                                         "SELECT status FROM logos_branch_handoff WHERE id = ?"
+                                         (:id handoff)))))
+          (t/is (= before (terminal-witness (:id review) (:id file) page-id)))
+          (t/is (empty? (ledger-rows)))))
+      (finally
+        (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+        (.close holder)))))
+
+(t/deftest cancellation-racing-with-project-permission-revocation-rechecks-authority
+  (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
+        developer (th/create-profile* 3 {:is-active true})
+        _         (grant-project! (:id project) (:id developer) "project-editor")
+        _         (rename-page! owner (:branch-file-id branch)
+                                (default-page-id (:id file)) "reviewed")
+        review    (approved-review! fx)
+        handoff   (:result (create-handoff! owner (:id review)))
+        _         (assign-handoff-developer! owner (:id handoff) (:email developer))
+        holder    (db/open th/*pool*)]
+    (try
+      (db/exec-one! holder ["BEGIN"])
+      (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                             WHERE id = ? FOR UPDATE" (:id review)])
+      (let [start (java.util.concurrent.CountDownLatch. 1)
+            cancelling (future (.await start)
+                               (cancel-handoff! reviewer (:id handoff)))
+            revoking (future (.await start)
+                             (th/command! {::th/type :delete-logos-organization-project-grant
+                                           ::rpc/profile-id (:id owner)
+                                           :project-id (:id project)
+                                           :email (:email reviewer)}))]
+        (.countDown start)
+        (t/is (= 1 (wait-for-blocked-review-calls 1)))
+        (let [revoke-out (deref revoking 20000 ::timeout)]
+          (t/is (not= ::timeout revoke-out))
+          (t/is (nil? (:error revoke-out)) (pr-str revoke-out)))
+        (db/exec-one! holder ["COMMIT"])
+        (let [cancel-out (deref cancelling 20000 ::timeout)
+              row (exec-one! "SELECT * FROM logos_branch_handoff WHERE id = ?"
+                             (:id handoff))
+              events (handoff-events (:id handoff))]
+          (t/is (not= ::timeout cancel-out))
+          (t/is (= "requested" (:status row)))
+          (t/is (th/ex-of-code? (:error cancel-out) :object-not-found))
+          (t/is (not-any? #(= "cancelled" (:event-type %)) events))))
+      (finally
+        (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+        (.close holder)))))
 
 (defn- assert-merged-review-transition-rejected
   [transition]
