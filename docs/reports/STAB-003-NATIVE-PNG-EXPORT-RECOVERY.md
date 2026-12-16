@@ -299,12 +299,13 @@ state, scheduler, renderer, shell, wasm pool and HTTP listen; none cover
 `resolve-profile-id` or the legacy body-profile fallback.
 
 After EXPORT-AUTH-001 (PR #122, candidate `5712e1a6`, identical exporter tree
-in `62f8a72f`/`1f100479`) the bundle has 27 defined tests, including the two
-new `exporter-tests.auth-test` cases. Every namespace passes on its own
-(`--focus exporter-tests.<ns>`: auth 2/2, jobs 6/17, export-artifact 5/27,
-export-shapes 1/2, http 1/1, renderer-svg 2/4, scheduler 2/5, shell 3/5,
-wasm-pool 2/7, all exit 0). The unfocused `node target/tests/test.js` run
-aborts with `UnhandledPromiseRejection` (`#<Promise>`) before printing the
+in `62f8a72f`/`1f100479`) the bundle has 24 tests and 70 assertions, including
+the two new `exporter-tests.auth-test` cases. Every namespace passes on its
+own (`--focus exporter-tests.<ns>`: auth 2/2, export-artifact 5/27,
+export-shapes 1/2, http 1/1, jobs 6/17, renderer-svg 2/4, scheduler 2/5,
+shell 3/5, wasm-pool 2/7 — 24 tests / 70 assertions, all exit 0). The
+unfocused `node target/tests/test.js` run aborts with
+`UnhandledPromiseRejection` (`#<Promise>`) before printing the
 summary, on every attempt (three times at the candidate, once in a fresh
 worktree at `1f100479`). The same full run passes at `f41bd5a4` (22/68, exit
 0). A diagnostic build that removed `exporter-tests.auth-test` from the
