@@ -71,6 +71,9 @@
 
 (defn verify-qa-reset-allowed!
   [conn]
+  (when-not (= "true" (env-var "PENPOT_TEST_DATABASE_DISPOSABLE"))
+    (throw (ex-info "QA reset requires explicit disposable test database authorization"
+                    {:code :qa-reset-disposable-database-not-authorized})))
   (assert-safe-qa-reset!
    {:current-db     (current-database-name conn)
     :configured-uri (env-var "PENPOT_TEST_DATABASE_URI")
