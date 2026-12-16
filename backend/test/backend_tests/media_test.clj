@@ -487,7 +487,7 @@
 
 (t/deftest info-invalid-image
   (t/testing "info on invalid image raises error"
-    (let [path (fs/create-tempfile :prefix "penpot-test-" :suffix ".jpg")]
+    (let [path (th/create-tempfile :prefix "penpot-test-" :suffix ".jpg")]
       ;; Write garbage data
       (spit (str path) "not an image")
       (try

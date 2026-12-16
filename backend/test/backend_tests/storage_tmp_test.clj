@@ -7,14 +7,26 @@
 (ns backend-tests.storage-tmp-test
   (:require
    [app.storage.tmp :as tmp]
+   [backend-tests.helpers :as th]
    [clojure.test :as t]
    [datoteka.fs :as fs])
   (:import
    java.nio.file.Files
    java.nio.file.Path))
 
+(defn- with-run-owned-temp-dir
+  [next]
+  (let [dir (str (th/test-storage-path "tmp"))]
+    (fs/create-dir dir)
+    (with-redefs [tmp/default-tmp-dir dir]
+      (next))))
+
+(t/use-fixtures :each with-run-owned-temp-dir)
+
 (t/deftest temp-path-does-not-create-the-file
   (let [path (tmp/temp-path :prefix "penpot.test." :min-age "6h")]
+    (t/is (.startsWith (.toAbsolutePath ^Path path)
+                       (.toAbsolutePath (th/test-storage-path "tmp"))))
     (t/testing "the reserved path does not exist yet"
       (t/is (not (fs/exists? path))))
     (t/testing "an external writer can create it with CREATE_NEW"

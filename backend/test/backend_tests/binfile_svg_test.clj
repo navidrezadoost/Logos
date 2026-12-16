@@ -146,7 +146,7 @@
 (defn- write-temp-svg
   "Write `text` to a tempfile and return `[path size]`."
   [text]
-  (let [path (fs/create-tempfile :dir "/tmp/penpot" :prefix "penpot-svg-import-test-" :suffix ".svg")
+  (let [path (th/create-tempfile :prefix "penpot-svg-import-test-" :suffix ".svg")
         data (utf8bytes text)]
     (spit (str path) text :encoding "UTF-8")
     [path (alength data)]))
@@ -291,7 +291,7 @@
 
 (t/deftest sanitize-imported-svg-from-tempfile-resource
   (t/testing "bytes read back from a tempfile (v1 large-object shape) sanitize"
-    (let [path (fs/create-tempfile :prefix "penpot-svg-resource-" :suffix ".svg")
+    (let [path (th/create-tempfile :prefix "penpot-svg-resource-" :suffix ".svg")
           _    (spit (str path) evil-svg :encoding "UTF-8")
           raw  (with-open [istream (jio/input-stream path)]
                  (io/read istream))
