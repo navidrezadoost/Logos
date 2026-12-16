@@ -1,0 +1,143 @@
+;; This Source Code Form is subject to the terms of the Mozilla Public
+;; License, v. 2.0. If a copy of the MPL was not distributed with this
+;; file, You can obtain one at http://mozilla.org/MPL/2.0/.
+;;
+;; Copyright (c) KALEIDOS SUBSIDIARY SL
+
+(ns exporter-tests.handlers-test
+  (:require
+   [app.common.uuid :as uuid]
+   [app.handlers :as handlers]
+   [app.util.transit :as transit]
+   [cljs.test :as t :include-macros true]
+   [promesa.core :as p]))
+
+(defn- request
+  [token wait]
+  {:request/auth-token token
+   :request/params {:cmd :export-shapes
+                    :wait wait
+                    :profile-id (uuid/next)
+                    :exports [{:page-id (uuid/next)
+                               :file-id (uuid/next)
+                               :object-id (uuid/next)
+                               :share-id (uuid/next)
+                               :type :png
+                               :suffix ""
+                               :scale 1
+                               :name "protected-file"}]}})
+
+(defn- authentication-error
+  []
+  (ex-info "no valid session for this request"
+           {:type :authentication
+            :code :authentication-required}))
+
+(t/deftest unresolved-sessions-are-rejected-before-export-starts
+  (t/async done
+    (let [export-calls       (atom [])
+          require-profile-id (fn [_]
+                               (p/rejected (authentication-error)))
+          export!            (fn [token params]
+                               (swap! export-calls conj [token params])
+                               (p/resolved nil))
+          handler            (handlers/create-handler require-profile-id export!)
+          cases              [{:label "missing" :token nil}
+                              {:label "invalid" :token "invalid-session"}
+                              {:label "expired" :token "expired-session"}
+                              {:label "unresolved" :token "unresolved-session"}]]
+      (-> (p/all
+           (mapv (fn [{:keys [label token]}]
+                   (let [exchange (request token false)]
+                     (-> (handler exchange)
+                         (p/then (fn [response] [label response]))
+                         (p/catch (fn [error]
+                                    [label (handlers/on-error error exchange)])))))
+                 cases))
+          (p/then (fn [results]
+                    (doseq [[label response] results]
+                      (let [body (transit/decode (:response/body response))]
+                        (t/is (= 401 (:response/status response)) label)
+                        (t/is (= :authentication (:type body)) label)
+                        (t/is (= :authentication-required (:code body)) label)
+                        (t/is (not (re-find #"protected-file" (pr-str body))) label)))
+                    ;; export! owns preparation, job creation, publication,
+                    ;; scheduling and renderer-worker acquisition.
+                    (t/is (empty? @export-calls))
+                    (done)))
+          (p/catch (fn [error]
+                     (t/is false (str "handler test failed: " error))
+                     (done)))))))
+
+(t/deftest authentication-precedes-legacy-parameter-validation
+  (t/async done
+    (let [export-calls (atom 0)
+          handler      (handlers/create-handler
+                        (fn [_] (p/rejected (authentication-error)))
+                        (fn [_ _]
+                          (swap! export-calls inc)
+                          (p/resolved nil)))
+          exchange     {:request/auth-token "invalid-session"
+                        :request/params {:cmd :unsupported}}]
+      (-> (handler exchange)
+          (p/then (fn [response]
+                    (t/is false (str "Expected authentication rejection: " response))
+                    (done)))
+          (p/catch (fn [error]
+                     (let [response (handlers/on-error error exchange)
+                           body     (transit/decode (:response/body response))]
+                       (t/is (= 401 (:response/status response)))
+                       (t/is (= :authentication-required (:code body)))
+                       (t/is (zero? @export-calls))
+                       (done))))))))
+
+(t/deftest authenticated-profile-replaces-the-request-profile
+  (t/async done
+    (let [authenticated-profile (uuid/next)
+          calls                 (atom [])
+          resource              {:id (uuid/next)
+                                 :path "/private/export.png"
+                                 :filename "export.png"}
+          result                {:uri "http://localhost/private/export.png"
+                                 :filename "export.png"
+                                 :mtype "image/png"}
+          handler               (handlers/create-handler
+                                 (fn [_] (p/resolved authenticated-profile))
+                                 (fn [token params]
+                                   (swap! calls conj [token params])
+                                   (p/resolved {:resource resource
+                                                :pending (p/resolved result)})))
+          exchange              (request "valid-session" true)]
+      (-> (handler exchange)
+          (p/then (fn [response]
+                    (let [[token params] (first @calls)]
+                      (t/is (= "valid-session" token))
+                      (t/is (= authenticated-profile (:profile-id params)))
+                      (t/is (not= (:profile-id (:request/params exchange))
+                                  (:profile-id params)))
+                      (t/is (= (-> exchange :request/params :exports first :share-id)
+                               (-> params :exports first :share-id)))
+                      (t/is (= result (:response/body response)))
+                      (done))))
+          (p/catch (fn [error]
+                     (t/is false (str "handler test failed: " error))
+                     (done)))))))
+
+(t/deftest authenticated-non-waiting-export-returns-a-handle
+  (t/async done
+    (let [resource {:id (uuid/next)
+                    :path "/private/export.png"
+                    :filename "export.png"}
+          handler  (handlers/create-handler
+                    (fn [_] (p/resolved (uuid/next)))
+                    (fn [_ _]
+                      (p/resolved {:resource resource
+                                   :pending (p/resolved {:uri "http://localhost/export.png"})})))
+          exchange (request "valid-session" false)]
+      (-> (handler exchange)
+          (p/then (fn [response]
+                    (t/is (= (dissoc resource :path) (:response/body response)))
+                    (done)))
+          (p/catch (fn [error]
+                     (t/is false (str "handler test failed: " error))
+                     (done)))))))

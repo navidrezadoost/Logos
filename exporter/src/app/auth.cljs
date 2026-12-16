@@ -27,8 +27,6 @@
 
 (def ^:private cache-ttl-ms 60000)
 
-(defonce ^:private cache (atom {}))
-
 (defn- put-in-cache
   "Stores the resolution by session token and removes expired entries.
   Without cleanup, long-lived exporters accumulate stale entries"
@@ -44,12 +42,18 @@
       (u/join "api/rpc/command/get-profile")
       (str)))
 
+(defn profile-request-headers
+  "Builds the authenticated internal get-profile request headers."
+  [token]
+  #js {"Content-Type" "application/transit+json"
+       "X-Shared-Key" (str "exporter " cf/management-key)
+       "X-Client"     (str "penpot-exporter/" (:full cf/version))
+       "Cookie"       (str "auth-token=" token)})
+
 (defn- fetch-profile-id
   [token]
   (let [uri     (rpc-uri)
-        headers #js {"Content-Type" "application/transit+json"
-                     "X-Shared-Key" (str "exporter " cf/management-key)
-                     "Cookie"       (str "auth-token=" token)}]
+        headers (profile-request-headers token)]
     (->> (p/do (http/fetch uri #js {:method "POST" :headers headers :body (t/encode-str {})}))
          (p/mcat (fn [^js resp]
                    (if (= 200 (.-status resp))
@@ -61,20 +65,35 @@
                    (l/warn :hint "unable to resolve session profile" :uri uri :cause cause)
                    (p/resolved nil))))))
 
+(defn create-profile-id-resolver
+  "Builds a session resolver with an injected fetch and clock."
+  [fetch-profile-id now]
+  (let [cache (atom {})]
+    (fn [token]
+      (if (nil? token)
+        (p/resolved nil)
+        (let [current-time (now)
+              {:keys [profile-id expires-at]} (get @cache token)]
+          (if (and expires-at (> expires-at current-time))
+            (p/resolved profile-id)
+            (->> (fetch-profile-id token)
+                 (p/fmap (fn [profile-id]
+                           (let [profile-id (when (and profile-id
+                                                       (not= uuid/zero profile-id))
+                                             profile-id)]
+                             (swap! cache put-in-cache token profile-id (now))
+                             profile-id))))))))))
+
+(defonce ^:private resolve-profile-id*
+  (create-profile-id-resolver fetch-profile-id #(js/Date.now)))
+
 (defn resolve-profile-id
   "Promise of the authenticated profile id, or nil for an anonymous or absent
-  session."
+  session. A resolved identity can remain cached for up to 60 seconds after
+  backend session expiry or revocation; downstream backend calls still
+  authorize the session token independently."
   [token]
-  (if (nil? token)
-    (p/resolved nil)
-    (let [{:keys [profile-id expires-at]} (get @cache token)]
-      (if (and expires-at (> expires-at (js/Date.now)))
-        (p/resolved profile-id)
-        (->> (fetch-profile-id token)
-             (p/fmap (fn [profile-id]
-                       (let [profile-id (when (and profile-id (not= uuid/zero profile-id)) profile-id)]
-                         (swap! cache put-in-cache token profile-id (js/Date.now))
-                         profile-id))))))))
+  (resolve-profile-id* token))
 
 (defn bind-legacy-export-profile-id
   "Replace the legacy body identity with the authenticated session identity."
