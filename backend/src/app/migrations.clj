@@ -12,6 +12,7 @@
    [app.migrations.clj.migration-0023 :as mg0023]
    [app.migrations.clj.migration-0145 :as mg0145]
    [app.util.migrations :as mg]
+   [clojure.set :as set]
    [integrant.core :as ig]))
 
 (def migrations
@@ -567,12 +568,43 @@
     (mg/setup! conn)
     (mg/migrate! conn {:name name :steps migrations})))
 
+(defn validate-migration-state!
+  "Fail when the database migration ledger does not match this application."
+  [pool migrations]
+  (let [rows (try
+               (db/exec! pool ["select step from migrations where module = ?"
+                               "main"])
+               (catch java.sql.SQLException cause
+                 (if (= "42P01" (.getSQLState cause))
+                   (throw
+                    (ex-info "Missing migration ledger; run migrations before startup"
+                             {:type ::missing-migration-state}
+                             cause))
+                   (throw cause))))
+        expected (set (map :name migrations))
+        applied (set (map :step rows))
+        missing (set/difference expected applied)
+        unexpected (set/difference applied expected)]
+    (when (or (seq missing) (seq unexpected))
+      (throw
+       (ex-info "Incomplete or incompatible migration ledger; run migrations before startup"
+                {:type ::incompatible-migration-state
+                 :missing (sort missing)
+                 :unexpected (sort unexpected)})))
+    true))
+
 (defmethod ig/assert-key ::migrations
   [_ {:keys [::db/pool]}]
   (assert (db/pool? pool) "expected valid pool"))
 
 (defmethod ig/init-key ::migrations
-  [module {:keys [::db/pool]}]
-  (when-not (db/read-only? pool)
-    (l/info :hint "running migrations" :module module)
-    (some->> (seq migrations) (apply-migrations! pool "main"))))
+  [module cfg]
+  (let [pool (::db/pool cfg)
+        run? (get cfg ::run? true)]
+    (if (and run? (not (db/read-only? pool)))
+      (do
+        (l/info :hint "running migrations" :module module)
+        (some->> (seq migrations) (apply-migrations! pool "main")))
+      (do
+        (l/info :hint "validating migration state" :module module)
+        (validate-migration-state! pool migrations)))))

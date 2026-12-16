@@ -277,7 +277,8 @@
    {}
 
    :app.migrations/migrations
-   {::db/pool (ig/ref ::db/pool)}
+   {::db/pool (ig/ref ::db/pool)
+    :app.migrations/run? (cf/get :database-migrations-enabled true)}
 
    ::mtx/metrics
    {:default default-metrics}
