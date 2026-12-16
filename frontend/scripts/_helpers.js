@@ -213,36 +213,70 @@ export async function ensureDirectories() {
   await fs.mkdir("./resources/public/css/", { recursive: true });
 }
 
-// Stylesheet hrefs in a rendered HTML document. Parses the document with a
-// real HTML parser (jsdom) instead of scanning template lines, so the check
-// sees exactly the links a browser would see in the generated page, in both
-// development and production builds. Returns the href as written, without a
-// fragment or query string, so "css/ui.css?version=x" resolves to
-// "css/ui.css".
+// The page origin used only to resolve hrefs with the standard URL parser.
+// It stays inside this process and matches no real host: the generated page
+// is served from this distribution root, so a relative href (`css/ui.css`,
+// `./css/ui.css`) or a root-relative href (`/css/ui.css`) resolves under it,
+// while any other scheme or host is a different origin. A protocol-relative
+// href such as `//cdn.example/x.css` resolves to `https://cdn.example/x.css`
+// and is therefore external, not a local path.
+const DISTRIBUTION_ORIGIN = "https://distribution.invalid";
+const DISTRIBUTION_BASE = DISTRIBUTION_ORIGIN + "/";
+
+// Stylesheet hrefs in a rendered HTML document, resolved with the standard
+// WHATWG URL parser instead of string heuristics. Parses the document with a
+// real HTML parser (jsdom), so the check sees exactly the links a browser
+// would see in the generated page, in both development and production builds.
+//
+// Each entry has `href` (as written), `file` (the path under the page root,
+// for example `css/ui.css`, or null when the href is not a local reference or
+// its path cannot name a file under the root), and `external` (true for a URL
+// on another origin, including protocol-relative, `data:` and `blob:` URLs).
+// The URL parser drops the query string and fragment, so
+// `css/ui.css?version=x#frag` resolves to `css/ui.css`.
 export function linkedStylesheets(html) {
-  const document = new JSDOM(html).window.document;
-  const links = document.querySelectorAll('link[rel~="stylesheet"][href]');
+  const window = new JSDOM(html).window;
+  const links = window.document.querySelectorAll(
+    'link[rel~="stylesheet"][href]',
+  );
   return [...links].map((link) => {
     const raw = link.getAttribute("href");
-    const pathname = raw.split(/[?#]/, 1)[0];
-    const normalized = pathname.replace(/^\.\//, "").replace(/^\/+/, "");
-    // A path with "." or ".." segments can point outside the directory its
-    // prefix names; it is not a generated stylesheet under css/.
-    const isPlain = pathname.split("/").every((s) => s !== "." && s !== "..");
-    return {
-      href: raw,
-      file: isPlain ? ph.posix.normalize(normalized) : normalized,
-      isPlain,
-    };
+    let resolved = null;
+    try {
+      resolved = new window.URL(raw, DISTRIBUTION_BASE);
+    } catch {
+      resolved = null;
+    }
+    // An href that carries an explicit scheme or authority (an absolute or
+    // protocol-relative URL) is never a reference into this distribution,
+    // even when it happens to name the resolver origin.
+    const explicit = /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//");
+    const external = explicit || resolved?.origin !== DISTRIBUTION_ORIGIN;
+    let file = null;
+    if (resolved && !external) {
+      // URL resolution already collapsed "." and ".." segments. A result that
+      // still escapes the page root (for example leading "..") cannot name a
+      // file under the distribution, so it is left unresolved.
+      const relative = resolved.pathname.replace(/^\/+/, "");
+      const stayed = ph.posix.normalize(relative);
+      file = stayed.startsWith("..") ? null : stayed;
+    }
+    return { href: raw, file, external };
   });
 }
 
-// Whether a link resolves to one of the generated stylesheets under
-// `resources/public/css/`. Only those files are this build's own output; a
-// stylesheet hosted elsewhere is outside the distribution contract and is
-// skipped by `verifyDistributionCss`.
-function isLocalStylesheet(link) {
-  return link.isPlain && link.file.startsWith("css/");
+// The stylesheet hrefs this build does not validate, with the reason. They
+// are documented here so a reviewer can see the exclusion is deliberate.
+// Hosted (external) stylesheets are not produced by this build and may not
+// be reachable from the build; links outside `css/` are not part of the
+// distribution contract (for example the storybook-only `ds.css` under its
+// own path, or a vendor stylesheet); a path that escapes the page root is
+// refused rather than followed. None of these reach the filesystem check.
+export function excludedStylesheetReason(link) {
+  if (link.external) return "external";
+  if (link.file === null) return "escapesRoot";
+  if (!link.file.startsWith("css/")) return "outsideCss";
+  return null;
 }
 
 // A stylesheet must be a readable, non-empty regular file under `baseDir`.
@@ -272,16 +306,19 @@ export function checkStylesheetFile(file, baseDir) {
 }
 
 // Check every stylesheet linked by the generated HTML. Stylesheets linked
-// from the page are required in every build; nothing is inferred from the
-// template. `baseDir` and `check` are injectable for tests. `file` is
-// relative to `baseDir` (for example `css/ui.css`).
+// from the page under `css/` are required in every build; nothing is inferred
+// from the template. `baseDir` and `check` are injectable for tests. `file`
+// is relative to `baseDir` (for example `css/ui.css`). Links the build does
+// not own (external, outside `css/`, or escaping the root) are skipped and
+// never reach `check`, so the check cannot inspect files outside the
+// authorized distribution directory.
 export function verifyDistributionCss(
   html,
   { baseDir = "resources/public/", check = checkStylesheetFile } = {},
 ) {
   const problems = [];
   for (const link of linkedStylesheets(html)) {
-    if (!isLocalStylesheet(link)) {
+    if (excludedStylesheetReason(link) !== null) {
       continue;
     }
     const relative = link.file;

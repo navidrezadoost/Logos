@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   checkStylesheetFile,
+  excludedStylesheetReason,
   linkedStylesheets,
   verifyDistributionCss,
 } from "../_helpers.js";
@@ -206,6 +207,113 @@ test("verifyDistributionCss ignores paths that climb out of css/", () => {
     // The href resolves outside css/, so it is not a generated stylesheet and
     // the check neither fails on it nor reads the file it points to.
     assert.deepEqual(verifyDistributionCss(html, { baseDir: dir }), []);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("verifyDistributionCss rejects a missing ./css/ui.css", () => {
+  const dir = withCssDir({
+    css: null,
+    "css/main.css": "body {}",
+  });
+  try {
+    const html = page(["css/main.css", "./css/ui.css"]);
+    assert.deepEqual(verifyDistributionCss(html, { baseDir: dir }), [
+      { file: "ui.css", reason: "missing" },
+    ]);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("verifyDistributionCss rejects a missing /css/ui.css", () => {
+  const dir = withCssDir({
+    css: null,
+    "css/main.css": "body {}",
+  });
+  try {
+    const html = page(["css/main.css", "/css/ui.css"]);
+    assert.deepEqual(verifyDistributionCss(html, { baseDir: dir }), [
+      { file: "ui.css", reason: "missing" },
+    ]);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("verifyDistributionCss accepts valid relative CSS references", () => {
+  const dir = withCssDir({
+    css: null,
+    "css/main.css": "body {}",
+    "css/ui.css": "body {}",
+  });
+  try {
+    // The three ways a page can name the same local stylesheet all pass the
+    // outcome check, with the query string and fragment ignored.
+    const html = page([
+      "css/main.css?version=develop",
+      "./css/ui.css?version=develop#frag",
+      "/css/ui.css?version=develop",
+    ]);
+    assert.deepEqual(verifyDistributionCss(html, { baseDir: dir }), []);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("verifyDistributionCss does not treat protocol-relative URLs as local", () => {
+  const dir = withCssDir({
+    css: null,
+    "css/main.css": "body {}",
+  });
+  try {
+    // No local css/vendor.css exists. A protocol-relative URL resolves to
+    // another origin, so it must not be demanded from the css directory.
+    const html = page(["css/main.css", "//cdn.example/css/vendor.css"]);
+    assert.deepEqual(verifyDistributionCss(html, { baseDir: dir }), []);
+    assert.equal(
+      excludedStylesheetReason(linkedStylesheets(html)[1]),
+      "external",
+    );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("verifyDistributionCss does not inspect files outside the distribution", () => {
+  const dir = withCssDir({
+    css: null,
+    "css/main.css": "body {}",
+    // Real files outside css/ that an escaping href could reach on disk.
+    "secret.css": "body {}",
+    "outside/passwd.css": "body {}",
+  });
+  try {
+    const inspected = [];
+    const html = page([
+      "css/main.css",
+      "css/../secret.css",
+      "css/../../outside/passwd.css",
+      "..",
+    ]);
+    const problems = verifyDistributionCss(html, {
+      baseDir: dir,
+      check: (file, baseDir) => {
+        inspected.push(file);
+        return checkStylesheetFile(file, baseDir);
+      },
+    });
+    // Only the css/ stylesheet reached the file check; the escaping hrefs
+    // were skipped before any filesystem access.
+    assert.deepEqual(inspected, ["css/main.css"]);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(
+      linkedStylesheets(html)
+        .slice(1)
+        .map((link) => excludedStylesheetReason(link)),
+      ["outsideCss", "outsideCss", "outsideCss"],
+    );
   } finally {
     cleanup(dir);
   }
