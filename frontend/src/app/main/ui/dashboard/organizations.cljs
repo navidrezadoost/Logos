@@ -512,7 +512,7 @@
         project-create-sub* (mf/use-memo #(atom nil))
         grants-sub*  (mf/use-memo #(atom nil))
         grant-sub*   (mf/use-memo #(atom nil))
-        members-sub* (mf/use-memo #(atom nil))
+        members-subs* (mf/use-memo #(atom {}))
         member-sub*  (mf/use-memo #(atom nil))
 
         dispose!
@@ -521,6 +521,13 @@
            (when-let [sub @sub*]
              (rx/dispose! sub)
              (reset! sub* nil))))
+
+        dispose-member-subscriptions
+        (mf/use-fn
+         (fn []
+           (doseq [sub* (vals @members-subs*)]
+             (dispose! sub*))
+           (reset! members-subs* {})))
 
         focus-title!
         (mf/use-fn
@@ -546,10 +553,13 @@
         load-members!
         (mf/use-fn
          (fn [organization]
-           (let [org-id (dm/str (:id organization))]
+           (let [org-id (dm/str (:id organization))
+                 sub*   (or (get @members-subs* org-id) (atom nil))]
+             (when-let [sub (get @members-subs* org-id)]
+               (dispose! sub))
+             (swap! members-subs* assoc org-id sub*)
              (swap! members-loading* conj org-id)
-             (dispose! members-sub*)
-             (reset! members-sub*
+             (reset! sub*
                      (->> (rp/cmd! :get-logos-organization-members
                                    {:organization-id (:id organization)})
                           (rx/subs! (fn [items]
@@ -953,7 +963,7 @@
         (dispose! project-create-sub*)
         (dispose! grants-sub*)
         (dispose! grant-sub*)
-        (dispose! members-sub*)
+        (dispose-member-subscriptions)
         (dispose! member-sub*)))
 
     [:section {:class (stl/css :organizations-section)
