@@ -69,6 +69,17 @@ to the frontend origin (127.0.0.1:3474) and the proxy handled accel redirects.
   Content outside the board was correctly not exported.
 - Browser console errors: 0; page errors: 0. Elapsed: ~2.6 s.
 
+## Repeat run and selection-dependent path
+
+A repeat run on the same fixture returned `Board.zip` (10896 bytes, PK zip
+signature) instead of a single PNG. The frontend sent `:force-multiple true`
+with three identical entries for the selected Board. The zip holds
+`Board.png`, `Board-2.png`, `Board-3.png`, each 4491 bytes and byte-identical
+to the single PNG from the first run (same SHA-256 prefix `252105d6`). The
+download arrived in 2259 ms and no export failure appeared. The first run
+selected only the Board and got one PNG. The zip path is the normal
+multi-export behaviour, not a failure.
+
 ## Negative authorization checks
 
 With a second authenticated user:
