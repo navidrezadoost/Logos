@@ -58,10 +58,9 @@
         (sp/put! close-ch [4401 "session no longer valid"])))))
 
 (defn- close-subscription!
-  [cfg wsp subscription-key]
+  [cfg wsp subscription-key subscription]
   (let [state (::ws/state wsp)
-        sub   (get @state subscription-key)
-        ch    (:channel sub)]
+        ch    (:channel subscription)]
     (when ch
       (try
         (try
@@ -78,7 +77,8 @@
                     :cause cause)))
         (finally
           (swap! state (fn [current]
-                         (if (= ch (get-in current [subscription-key :channel]))
+                         (if (identical? subscription
+                                         (get current subscription-key))
                            (dissoc current subscription-key)
                            current))))))))
 
@@ -86,17 +86,33 @@
   [message scope]
   (with-meta message (assoc (meta message) ::delivery scope)))
 
-(defn- delivery-authorized?
+(defn- delivery-authorization
   [cfg wsp message]
-  (let [{:keys [type team-id file-id]} (::delivery (meta message))
-        profile-id (::profile-id wsp)]
-    (case type
-      :team (and (teams/has-read-permissions? cfg profile-id team-id)
-                 (or (nil? (:file-id message))
-                     (files/has-read-permissions?
-                      cfg profile-id (:file-id message))))
-      :file (files/has-read-permissions? cfg profile-id file-id)
-      true)))
+  (let [{:keys [type team-id file-id subscription]} (::delivery (meta message))
+        profile-id (::profile-id wsp)
+        subscription-key (case type
+                           :team ::team-subscription
+                           :file ::file-subscription
+                           nil)]
+    (if (and subscription-key
+             (not (identical? subscription
+                              (get @(::ws/state wsp) subscription-key))))
+      :subscription-replaced
+      (case type
+        :team (cond
+                (not (teams/has-read-permissions? cfg profile-id team-id))
+                :team-denied
+
+                (and (:file-id message)
+                     (not (files/has-read-permissions?
+                           cfg profile-id (:file-id message))))
+                :file-denied
+
+                :else :authorized)
+        :file (if (files/has-read-permissions? cfg profile-id file-id)
+                :authorized
+                :file-denied)
+        :authorized))))
 
 ;; REPL HELPERS
 
@@ -230,7 +246,13 @@
                           (some? organization-id)
                           (conj organization-id))
         channel         (sp/chan :buf (sp/dropping-buffer 64)
-                                 :xf  (remove #(= (:session-id %) session-id)))]
+                                 :xf  (remove #(= (:session-id %) session-id)))
+        subscription    {:team-id team-id
+                         :organization-id organization-id
+                         :channel channel
+                         :topic team-id}]
+
+    (swap! state assoc ::team-subscription subscription)
 
     ;; Team topics can carry `:library-change` messages derived from File
     ;; content. Team membership is not enough for Organization Projects, so
@@ -250,28 +272,24 @@
                                   (catch Throwable _ false)))]
           (cond
             (not team-allowed?)
-            (close-subscription! cfg wsp ::team-subscription)
+            (close-subscription! cfg wsp ::team-subscription subscription)
 
             file-allowed?
             (do
               (sp/put! output-ch
-                       (mark-delivery message {:type :team :team-id team-id}))
+                       (mark-delivery message {:type :team
+                                               :team-id team-id
+                                               :subscription subscription}))
               (recur))
 
             :else
             (recur)))))
     (mbus/sub! (::mbus/msgbus cfg) :topics topics :chan channel)
 
-    (let [subs {:team-id team-id
-                :organization-id organization-id
-                :channel channel
-                :topic team-id}]
-      (swap! state assoc ::team-subscription subs))
-
-    ;; Close previous subscription if exists
-    (when-let [ch (:channel prev-subs)]
-      (sp/close! ch)
-      (mbus/purge! (::mbus/msgbus cfg) [ch]))))
+    ;; Close only the superseded subscription. A stale delivery from it cannot
+    ;; remove the newer subscription now stored under the same state key.
+    (when prev-subs
+      (close-subscription! cfg wsp ::team-subscription prev-subs))))
 
 
 (defmethod handle-message :subscribe-file
@@ -281,15 +299,14 @@
   (files/check-read-permissions! cfg profile-id file-id)
   (let [psub (::file-subscription @state)
         fch  (sp/chan :buf (sp/dropping-buffer 64)
-                      :xf  (remove #(= (:session-id %) session-id)))]
+                      :xf  (remove #(= (:session-id %) session-id)))
+        subscription {:file-id file-id :channel fch :topic file-id}]
 
-    (let [subs {:file-id file-id :channel fch :topic file-id}]
-      (swap! state assoc ::file-subscription subs))
+    (swap! state assoc ::file-subscription subscription)
 
     ;; Close previous subscription if exists
-    (when-let [ch (:channel psub)]
-      (sp/close! ch)
-      (mbus/purge! (::mbus/msgbus cfg) [ch]))
+    (when psub
+      (close-subscription! cfg wsp ::file-subscription psub))
 
     ;; Check every delivery: a subscription created before a grant is revoked
     ;; cannot continue receiving file messages from the shared bus. The
@@ -301,7 +318,9 @@
               (catch Throwable _ false))
           (do
             (sp/put! output-ch
-                     (mark-delivery message {:type :file :file-id file-id}))
+                     (mark-delivery message {:type :file
+                                             :file-id file-id
+                                             :subscription subscription}))
             (when (or (= :join-file type)
                       (= :leave-file type)
                       (= :disconnect type))
@@ -313,7 +332,7 @@
                            :topic file-id
                            :message message)))
             (recur))
-          (close-subscription! cfg wsp ::file-subscription))))
+          (close-subscription! cfg wsp ::file-subscription subscription))))
 
     ;; Subscribe to file topic
     (mbus/sub! (::mbus/msgbus cfg) :topic file-id :chan fch)
@@ -339,7 +358,7 @@
 
     (when (= (:file-id subs) file-id)
       (mbus/pub! msgbus :topic file-id :message message)
-      (close-subscription! cfg wsp ::file-subscription))))
+      (close-subscription! cfg wsp ::file-subscription subs))))
 
 (defmethod handle-message :keepalive
   [_ _ _]
@@ -403,30 +422,31 @@
 
 (defn- on-snd-message
   [{:keys [::mtx/metrics] :as cfg} wsp message]
-  (cond
-    (not (valid-connection-session? cfg wsp))
+  (if-not (valid-connection-session? cfg wsp)
     (do
       (close-invalid-session! wsp)
       ws/drop-message)
-
-    (not (try
-           (delivery-authorized? cfg wsp message)
-           (catch Throwable _ false)))
-    (do
-      (let [scope (::delivery (meta message))]
-        (case (:type scope)
-          :team (close-subscription! cfg wsp ::team-subscription)
-          :file (close-subscription! cfg wsp ::file-subscription)
-          nil))
-      ws/drop-message)
-
-    :else
-    (do
-      (mtx/run! metrics
-                :id :websocket-messages-total
-                :labels send-labels
-                :inc 1)
-      (with-meta message nil))))
+    (let [status (try
+                   (delivery-authorization cfg wsp message)
+                   (catch Throwable _ :authorization-error))]
+      (if (= :authorized status)
+        (do
+          (mtx/run! metrics
+                    :id :websocket-messages-total
+                    :labels send-labels
+                    :inc 1)
+          (with-meta message nil))
+        (do
+          (let [{:keys [type subscription]} (::delivery (meta message))]
+            ;; A file-bearing team event can be denied while the team
+            ;; subscription remains valid. Drop only that event in that case.
+            (when (or (= :file type)
+                      (not= :file-denied status))
+              (case type
+                :team (close-subscription! cfg wsp ::team-subscription subscription)
+                :file (close-subscription! cfg wsp ::file-subscription subscription)
+                nil)))
+          ws/drop-message)))))
 
 (defn- http-handler
   [cfg {:keys [params ::session/profile-id ::session/session] :as request}]

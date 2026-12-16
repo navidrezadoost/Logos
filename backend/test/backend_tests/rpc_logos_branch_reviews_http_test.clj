@@ -116,6 +116,7 @@
   "TRUNCATE ... CASCADE is order independent; a RESTRICT foreign key links
   project to logos_organization."
   [next]
+  (th/verify-test-database-authorization! th/*pool*)
   (db/transact! th/*pool*
                 (fn [conn]
                   (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])

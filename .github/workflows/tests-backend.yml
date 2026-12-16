@@ -84,6 +84,8 @@ jobs:
           # flag the precondition asserts do not exist in the compiled code
           # and the suite silently stops checking them.
           PENPOT_FLAGS: "enable-backend-asserts"
+          PENPOT_TEST_DATABASE_DISPOSABLE: "true"
+          PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
           PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_test"
           PENPOT_TEST_DATABASE_USERNAME: penpot_test
           PENPOT_TEST_DATABASE_PASSWORD: penpot_test

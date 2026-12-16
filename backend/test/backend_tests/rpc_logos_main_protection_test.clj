@@ -36,6 +36,7 @@
 
 (defn- reset-database
   [next]
+  (th/verify-test-database-authorization! th/*pool*)
   (db/transact! th/*pool*
                 (fn [conn]
                   (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])
