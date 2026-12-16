@@ -39,6 +39,14 @@ P0-050-R2 remediation coverage:
      errors at the public boundary.
  22. Result semantics: a VerifiedArtifact is a process-local result, not an
      authenticated attestation.
+
+P0-050-R3 remediation coverage:
+
+ 23. CR-G04: module initialization on an unsupported platform. The guard
+     module must remain importable when O_DIRECTORY and/or O_NOFOLLOW are
+     absent, build the open flags only after the platform capability check,
+     and fail closed with guard_unsupported_platform before any open() call.
+     A missing security primitive is never replaced by a zero-valued flag.
 """
 
 import hashlib
@@ -1184,9 +1192,12 @@ class DescriptorAnchoredContainmentTests(GuardTestCase):
         # The walk returns a descriptor and the digest is computed from it,
         # not from a path opened a second time.
         expected = self.fx.write("dist/a.bin", b"bytes")
-        root_fd = guard._open_root_directory(self.fx.root)
+        dir_flags, file_flags = guard._require_supported_platform()
+        root_fd = guard._open_root_directory(self.fx.root, dir_flags)
         try:
-            fd = guard._open_artifact_fd(root_fd, "dist/a.bin")
+            fd = guard._open_artifact_fd(
+                root_fd, "dist/a.bin", dir_flags, file_flags
+            )
             try:
                 self.assertEqual(guard.sha256_fd(fd), expected)
             finally:
@@ -1438,6 +1449,164 @@ class ResultSemanticsTests(GuardTestCase):
         )
         self.assertIn("NOT an authenticated attestation",
                       guard.VerifiedArtifact.to_dict.__doc__)
+
+
+# --------------------------------------------------------------------------
+# 23. CR-G04: unsupported-platform initialization
+# --------------------------------------------------------------------------
+
+def _verify_while_os_attrs_removed(removed_names, run):
+    """Import a fresh guard copy and run `run(module)` without `removed_names`.
+
+    The attributes are removed from the real `os` module BEFORE the guard
+    module is executed, and they stay removed while `run(module)` executes,
+    so both module initialization and the subsequent verification see a
+    platform that does not provide them. This exercises the CR-G04 defect
+    point (module initialization), not the already-imported module object.
+    """
+    saved = {
+        name: getattr(os, name) for name in removed_names if hasattr(os, name)
+    }
+    for name in saved:
+        delattr(os, name)
+    try:
+        module = _load("release_artifact_integrity_guard_%s" % (
+            "_".join(removed_names),), GUARD_PATH)
+        return run(module)
+    finally:
+        for name, value in saved.items():
+            setattr(os, name, value)
+
+
+class UnsupportedPlatformInitializationTests(GuardTestCase):
+    def _verify_under_missing_attrs(self, removed_names):
+        expected = self.fx.write("a.bin")
+
+        def run(module):
+            self.assertEqual(module.GUARD_SCHEMA_VERSION, 1)
+            self.assertIsNotNone(module.main)
+            with self.assertRaises(module.GuardError) as ctx:
+                module.verify_artifact(
+                    {"classification": "verified",
+                     "resolved_path": "a.bin"},
+                    {"a.bin": expected},
+                    self.fx.root,
+                )
+            self.assertEqual(
+                ctx.exception.code, module.ERROR_UNSUPPORTED_PLATFORM
+            )
+
+        _verify_while_os_attrs_removed(removed_names, run)
+
+    def test_module_imports_without_o_directory(self):
+        self._verify_under_missing_attrs(("O_DIRECTORY",))
+
+    def test_module_imports_without_o_nofollow(self):
+        self._verify_under_missing_attrs(("O_NOFOLLOW",))
+
+    def test_module_imports_without_both_flag_constants(self):
+        self._verify_under_missing_attrs(("O_DIRECTORY", "O_NOFOLLOW"))
+
+    def test_missing_dir_fd_open_support_fails_closed_after_import(self):
+        # The import succeeds; the missing directory-relative open support is
+        # reported by the platform check as guard_unsupported_platform.
+        module = _load("release_artifact_integrity_guard_dirfd", GUARD_PATH)
+        expected = self.fx.write("a.bin")
+        original = module.os.supports_dir_fd
+        try:
+            module.os.supports_dir_fd = frozenset()
+            with self.assertRaises(module.GuardError) as ctx:
+                module.verify_artifact(
+                    {"classification": "verified",
+                     "resolved_path": "a.bin"},
+                    {"a.bin": expected},
+                    self.fx.root,
+                )
+            self.assertEqual(
+                ctx.exception.code, module.ERROR_UNSUPPORTED_PLATFORM
+            )
+        finally:
+            module.os.supports_dir_fd = original
+
+    def test_missing_primitive_is_never_replaced_by_zero_flag(self):
+        # With O_NOFOLLOW absent, a fresh module must not evaluate the flag
+        # expression at import and must not fall back to flags without it:
+        # the platform check fails before any open() happens.
+        expected = self.fx.write("a.bin")
+        opened = []
+
+        def run(module):
+            original_open = module.os.open
+
+            def recording_open(*args, **kwargs):
+                opened.append(args)
+                return original_open(*args, **kwargs)
+
+            module.os.open = recording_open
+            try:
+                with self.assertRaises(module.GuardError) as ctx:
+                    module.verify_artifact(
+                        {"classification": "verified",
+                         "resolved_path": "a.bin"},
+                        {"a.bin": expected},
+                        self.fx.root,
+                    )
+                self.assertEqual(
+                    ctx.exception.code, module.ERROR_UNSUPPORTED_PLATFORM
+                )
+            finally:
+                module.os.open = original_open
+
+        _verify_while_os_attrs_removed(("O_NOFOLLOW",), run)
+        self.assertEqual(opened, [])
+
+    def test_cli_reports_unsupported_platform_deterministically(self):
+        # A CLI process on a platform without O_NOFOLLOW keeps the documented
+        # CLI error contract: a JSON error object on stdout and exit code 1.
+        expected = self.fx.write("a.bin")
+        expected_file = os.path.join(self.fx.root, "_expected.json")
+        with open(expected_file, "w", encoding="utf-8") as handle:
+            json.dump({"a.bin": expected}, handle)
+        script = (
+            "import importlib.machinery, importlib.util, os, sys\n"
+            "del os.O_NOFOLLOW\n"
+            "loader = importlib.machinery.SourceFileLoader("
+            "'g', %r)\n"
+            "spec = importlib.util.spec_from_loader('g', loader)\n"
+            "m = importlib.util.module_from_spec(spec)\n"
+            "loader.exec_module(m)\n"
+            "sys.exit(m.main([sys.argv[0], 'verify', '--root', %r, "
+            "'--expected', %r]))\n"
+        ) % (str(GUARD_PATH), self.fx.root, expected_file)
+        proc = subprocess.run(
+            ["python3", "-c", script],
+            input=json.dumps({"classification": "verified",
+                              "resolved_path": "a.bin"}),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stderr, "")
+        out = json.loads(proc.stdout.strip())
+        self.assertEqual(
+            out["error"]["code"], guard.ERROR_UNSUPPORTED_PLATFORM
+        )
+
+    def test_supported_platform_behavior_is_unchanged(self):
+        # On the supported Linux environment the fresh module still verifies
+        # a valid artifact and the validated flags contain both mandatory
+        # primitives.
+        expected = self.fx.write("a.bin")
+        result = guard.verify_artifact(
+            {"classification": "verified", "resolved_path": "a.bin"},
+            {"a.bin": expected},
+            self.fx.root,
+        )
+        self.assertEqual(result.digest, expected)
+        dir_flags, file_flags = guard._require_supported_platform()
+        self.assertTrue(dir_flags & os.O_DIRECTORY)
+        self.assertTrue(dir_flags & os.O_NOFOLLOW)
+        self.assertTrue(file_flags & os.O_NOFOLLOW)
 
 
 if __name__ == "__main__":

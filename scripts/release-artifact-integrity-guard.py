@@ -449,12 +449,41 @@ _REQUIRED_FS_PRIMITIVES = (
     "O_NOFOLLOW",
 )
 
-_DIR_FLAGS = (
-    os.O_RDONLY
-    | os.O_DIRECTORY
-    | os.O_NOFOLLOW
-    | getattr(os, "O_CLOEXEC", 0)
-)
+# CR-G04: the platform-dependent flags are NOT evaluated at import time. On a
+# platform missing `os.O_DIRECTORY` or `os.O_NOFOLLOW`, a module-level
+# expression such as `_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | ...` would
+# raise AttributeError while the module is being imported, before
+# `_require_supported_platform()` could run. The module must stay importable
+# on such a platform; verification then fails closed with
+# `guard_unsupported_platform`. The flags are built by
+# `_build_platform_fs_flags()` only after the capability check has passed, and
+# a mandatory primitive is never replaced by a zero-valued flag.
+
+
+def _build_platform_fs_flags():
+    """Build the open(2) flags for the walk from the validated primitives.
+
+    Called only after `_require_supported_platform()` has confirmed that
+    O_DIRECTORY, O_NOFOLLOW and directory-relative open are available. The
+    optional flags (O_CLOEXEC, O_NONBLOCK) may be absent and default to 0;
+    the mandatory ones are read directly from `os` so a missing attribute
+    raises instead of silently degrading. A mandatory flag is never replaced
+    by a zero value: zero is a valid flag value and would turn O_NOFOLLOW or
+    O_DIRECTORY into "follow symlinks" / "no directory check".
+    """
+    dir_flags = (
+        os.O_RDONLY
+        | os.O_DIRECTORY
+        | os.O_NOFOLLOW
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    file_flags = (
+        os.O_RDONLY
+        | os.O_NOFOLLOW
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    return (dir_flags, file_flags)
 
 
 def _require_supported_platform():
@@ -462,7 +491,12 @@ def _require_supported_platform():
 
     Directory-relative open, O_DIRECTORY and O_NOFOLLOW are required. If any
     is missing, containment cannot be guaranteed, so verification refuses to
-    run rather than silently falling back to a path-based check.
+    run rather than silently falling back to a path-based check. The open
+    flag primitives used by `_build_platform_fs_flags()` are checked in the
+    same place, so a platform that lacks one fails with a deterministic
+    `guard_unsupported_platform` instead of an AttributeError mid-walk.
+
+    Returns the validated (directory_flags, file_flags) pair.
     """
     missing = [
         name for name in _REQUIRED_FS_PRIMITIVES if not hasattr(os, name)
@@ -481,19 +515,26 @@ def _require_supported_platform():
             "platform lacks directory-relative open (dir_fd support)",
             field=None,
         )
+    if not hasattr(os, "O_RDONLY"):
+        raise GuardError(
+            ERROR_UNSUPPORTED_PLATFORM,
+            "platform lacks required filesystem primitives: O_RDONLY",
+            field=None,
+        )
+    return _build_platform_fs_flags()
 
 
-def _open_root_directory(root_real):
+def _open_root_directory(root_real, dir_flags):
     """Open the authorized root as a directory descriptor.
 
     The root descriptor is the anchor for the entire walk. It is opened with
     O_DIRECTORY | O_NOFOLLOW so the root itself cannot be a symlink at the
     moment of the walk (the configured root is realpath-resolved once, at the
-    trust boundary, before this call).
+    trust boundary, before this call). `dir_flags` comes from
+    `_require_supported_platform()`.
     """
-    flags = _DIR_FLAGS
     try:
-        return os.open(root_real, flags)
+        return os.open(root_real, dir_flags)
     except FileNotFoundError:
         raise GuardError(
             ERROR_ROOT_INVALID,
@@ -521,7 +562,7 @@ def _open_root_directory(root_real):
         )
 
 
-def _open_artifact_fd(root_fd, relative_path):
+def _open_artifact_fd(root_fd, relative_path, dir_flags, file_flags):
     """Walk relative_path from root_fd and return an open artifact descriptor.
 
     Each intermediate component is opened relative to the current directory
@@ -532,7 +573,8 @@ def _open_artifact_fd(root_fd, relative_path):
     resolved separately.
 
     Returns the open artifact descriptor (already fstat-checked as a regular
-    file). The caller owns fd.
+    file). The caller owns fd. `dir_flags` and `file_flags` come from
+    `_require_supported_platform()`; the walk never builds its own fallback.
     """
     parts = relative_path.split("/")
     current_fd = root_fd
@@ -540,7 +582,7 @@ def _open_artifact_fd(root_fd, relative_path):
     try:
         for part in parts[:-1]:
             try:
-                next_fd = os.open(part, _DIR_FLAGS, dir_fd=current_fd)
+                next_fd = os.open(part, dir_flags, dir_fd=current_fd)
             except FileNotFoundError:
                 raise GuardError(
                     ERROR_NOT_FOUND,
@@ -552,11 +594,8 @@ def _open_artifact_fd(root_fd, relative_path):
             opened_dirs.append(next_fd)
             current_fd = next_fd
 
-        final_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(
-            os, "O_NONBLOCK", 0
-        ) | getattr(os, "O_CLOEXEC", 0)
         try:
-            fd = os.open(parts[-1], final_flags, dir_fd=current_fd)
+            fd = os.open(parts[-1], file_flags, dir_fd=current_fd)
         except FileNotFoundError:
             raise GuardError(
                 ERROR_NOT_FOUND,
@@ -839,7 +878,9 @@ def verify_artifact(payload, expected_digests, artifact_root):
     # opens each component relative to the previous descriptor with O_NOFOLLOW,
     # so a directory replaced after the check cannot redirect the open. The
     # path is never re-resolved by name after the walk starts.
-    _require_supported_platform()
+    # CR-G04: the platform capability check runs first and returns the open
+    # flags it validated. The flags are built only after that check passes.
+    dir_flags, file_flags = _require_supported_platform()
     root_real = _validate_root(artifact_root)
     relative_path = _normalize_artifact_path(artifact.resolved_path)
 
@@ -847,9 +888,11 @@ def verify_artifact(payload, expected_digests, artifact_root):
     expected = lookup_expected_digest(expected_digests, artifact.resolved_path)
 
     # 5. Actual digest through the contained descriptor.
-    root_fd = _open_root_directory(root_real)
+    root_fd = _open_root_directory(root_real, dir_flags)
     try:
-        artifact_fd = _open_artifact_fd(root_fd, relative_path)
+        artifact_fd = _open_artifact_fd(
+            root_fd, relative_path, dir_flags, file_flags
+        )
         try:
             actual = sha256_fd(artifact_fd)
         finally:
@@ -1092,7 +1135,11 @@ def main(argv):
 #   * PLATFORM: the walk requires O_DIRECTORY, O_NOFOLLOW and directory-
 #     relative open (`os.open` with `dir_fd`). If the platform lacks any of
 #     these, verification fails closed with `guard_unsupported_platform`; it
-#     never falls back to a path-only containment check.
+#     never falls back to a path-only containment check. (P0-050-R3,
+#     CR-G04: the platform flags are built only after this capability check
+#     passes and the module remains importable on a platform that lacks
+#     O_DIRECTORY or O_NOFOLLOW; a missing primitive is never replaced by a
+#     zero-valued flag.)
 #   * The artifact must exist and be a regular file. Directories, FIFOs,
 #     sockets and device nodes are rejected by the fstat check on the opened
 #     descriptor.
@@ -1148,6 +1195,18 @@ def main(argv):
 #   encoding failures and relevant I/O errors are converted to deterministic
 #   GuardError values. No blanket except-clause is used: unrelated
 #   programming errors are not suppressed.
+#
+# Unsupported-platform initialization (P0-050-R3, CR-G04)
+#   The module does not evaluate O_DIRECTORY or O_NOFOLLOW at import time. It
+#   stays importable on a platform that lacks either constant; importing it
+#   raises no AttributeError. The open flags are built only after
+#   `_require_supported_platform()` has confirmed the required primitives
+#   (O_DIRECTORY, O_NOFOLLOW, directory-relative open, O_RDONLY) and returns
+#   the validated (directory_flags, file_flags) pair. A missing primitive is
+#   never replaced by a zero-valued flag and verification never continues
+#   without O_DIRECTORY or O_NOFOLLOW: it fails closed with
+#   `guard_unsupported_platform` before any open() call. Optional flags
+#   (O_CLOEXEC, O_NONBLOCK) may be absent and default to 0.
 #
 # Result semantics (P0-050-R2)
 #   A VerifiedArtifact is an ordinary process-local result, not a
