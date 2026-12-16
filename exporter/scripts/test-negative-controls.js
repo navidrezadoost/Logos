@@ -10,6 +10,8 @@ import { spawnSync } from "node:child_process";
 const NAMESPACE = "exporter-tests.negative-control-test";
 const REJECTING = `${NAMESPACE}/rejecting-async-body-is-reported-as-an-error`;
 const AFTER = `${NAMESPACE}/test-after-the-rejecting-body-still-runs`;
+const DUPLICATE_DONE = `${NAMESPACE}/duplicate-done-calls-finish-the-test-once`;
+const AFTER_DUPLICATE_DONE = `${NAMESPACE}/test-after-duplicate-done-runs-once`;
 const AFTER_DONE = `${NAMESPACE}/rejecting-body-after-done-makes-the-run-fail`;
 
 const checks = [];
@@ -42,13 +44,18 @@ check(
 );
 check(output.includes(`  ▸ ${REJECTING}`), "the rejecting test ran");
 check(output.includes(`  ▸ ${AFTER}`), "the test after the rejecting body ran");
+check(output.includes(`  ▸ ${DUPLICATE_DONE}`), "the duplicate-done control ran");
+check(
+  output.split(`  ▸ ${AFTER_DUPLICATE_DONE}`).length - 1 === 1,
+  "the test after duplicate completion ran exactly once",
+);
 check(
   output.includes(`  ▸ ${AFTER_DONE}`),
   "the test with a post-done rejection ran",
 );
 check(
-  /Ran 3 tests containing 2 assertions\./.test(output),
-  "the summary counts all three tests",
+  /Ran 5 tests containing 3 assertions\./.test(output),
+  "the summary counts all five tests",
 );
 check(
   /0 failures, 1 errors\./.test(output),
