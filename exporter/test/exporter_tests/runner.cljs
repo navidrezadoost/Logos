@@ -13,6 +13,7 @@
    [exporter-tests.auth-test]
    [exporter-tests.export-artifact-test]
    [exporter-tests.export-shapes-test]
+   [exporter-tests.handlers-test]
    [exporter-tests.http-test]
    [exporter-tests.jobs-test]
    [exporter-tests.renderer-svg-test]
@@ -26,6 +27,7 @@
 (def test-namespaces
   ['exporter-tests.export-artifact-test
    'exporter-tests.auth-test
+   'exporter-tests.handlers-test
    'exporter-tests.export-shapes-test
    'exporter-tests.http-test
    'exporter-tests.jobs-test

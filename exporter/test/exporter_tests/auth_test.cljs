@@ -28,3 +28,16 @@
     (t/is (= authenticated-profile
              (:profile-id (auth/bind-legacy-export-profile-id
                            params authenticated-profile))))))
+
+(t/deftest export-job-ownership-hides-other-profiles-jobs
+  (let [owner (uuid/next)
+        other (uuid/next)
+        job   {:id (uuid/next) :profile-id owner}]
+    (t/is (= job (auth/check-owner! job owner)))
+    (try
+      (auth/check-owner! job other)
+      (t/is false "A different profile must not read or cancel this job")
+      (catch :default error
+        (t/is (= :not-found (:type (ex-data error))))
+        (t/is (= :object-not-found (:code (ex-data error))))
+        (t/is (not (contains? (ex-data error) :profile-id)))))))
