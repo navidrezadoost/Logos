@@ -23,8 +23,7 @@ const OWNER_EMAIL =
 const GRANTEE_EMAIL =
   process.env.LOGOS_ORGANIZATIONS_GRANTEE_EMAIL ?? "c-user-b@example.com";
 const OWNER_NAME = process.env.LOGOS_ORGANIZATIONS_OWNER_NAME ?? "C User A";
-const GRANTEE_NAME =
-  process.env.LOGOS_ORGANIZATIONS_GRANTEE_NAME ?? "C User B";
+const GRANTEE_NAME = process.env.LOGOS_ORGANIZATIONS_GRANTEE_NAME ?? "C User B";
 
 function collectErrors(page) {
   const pageErrors = [];
@@ -108,7 +107,17 @@ test("organization project creation, dashboard listing and workspace", async ({
 
   // The Organization Project surface is gated by both frontend flags.
   await expect(page.getByTestId("organization-projects-section")).toBeVisible();
-  await expect(page.getByTestId("organization-projects-empty")).toBeVisible();
+  const initialProjects = await rpc(
+    page.request,
+    "get-logos-organization-projects",
+  );
+  expect(initialProjects.ok()).toBe(true);
+  const initialProjectRows = await initialProjects.json();
+  if (initialProjectRows.length === 0) {
+    await expect(page.getByTestId("organization-projects-empty")).toBeVisible();
+  } else {
+    await expect(page.getByTestId("organization-projects-list")).toBeVisible();
+  }
 
   // Create the Organization through the UI.
   const stamp = Date.now();
@@ -390,6 +399,22 @@ test("external grantee without Team membership opens the Workspace", async ({
   const { projectId, projectName, teamId, fileId, organizationId } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
+  // The shared synthetic grantee may carry Team links from earlier runs.
+  // Clear this Project's Team membership so the test owns its starting state.
+  psql(
+    `DELETE FROM team_profile_rel
+      WHERE team_id = ${sqlQuote(teamId)}
+        AND profile_id = (SELECT id FROM profile
+                           WHERE email = ${sqlQuote(GRANTEE_EMAIL)})`,
+  );
+  const initialMembership = psql(
+    `SELECT count(*) FROM team_profile_rel tpr
+       JOIN profile p ON p.id = tpr.profile_id
+      WHERE tpr.team_id = ${sqlQuote(teamId)}
+        AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
+  ).trim();
+  expect(initialMembership).toBe("0");
+
   // The owner grants an explicit Project role to User B through the real
   // command. User B has no Team membership and no Organization membership.
   const grant = await rpc(
@@ -411,7 +436,7 @@ test("external grantee without Team membership opens the Workspace", async ({
   const pageB = await contextB.newPage();
   const errorsB = collectErrors(pageB);
   try {
-    // Not a Team member: the Team-scoped listing is denied.
+    // Direct Project access must not grant the Team-scoped project listing.
     const teamList = await rpc(pageB.request, "get-projects", {
       "team-id": teamId,
     });
@@ -865,9 +890,7 @@ test("owner manages the Organization member directory", async ({ page }) => {
   expect(memberState(OWNER_EMAIL)).toBe("organization-owner|active");
 
   // Add User B as a plain member.
-  await panel
-    .getByTestId("organization-member-email")
-    .fill(GRANTEE_EMAIL);
+  await panel.getByTestId("organization-member-email").fill(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-member-role-select")
     .selectOption("organization-member");
@@ -878,9 +901,7 @@ test("owner manages the Organization member directory", async ({ page }) => {
   });
   await expect(rowB).toHaveCount(1, { timeout: 20000 });
   await expect(rowB).toHaveAttribute("data-role", "organization-member");
-  expect(memberState(GRANTEE_EMAIL)).toBe(
-    "organization-member|active",
-  );
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-member|active");
 
   // Change the role to admin.
   await rowB
@@ -896,14 +917,10 @@ test("owner manages the Organization member directory", async ({ page }) => {
   await expect(rowB).toHaveAttribute("data-status", "removed", {
     timeout: 20000,
   });
-  expect(memberState(GRANTEE_EMAIL)).toBe(
-    "organization-admin|removed",
-  );
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-admin|removed");
 
   // Re-adding the removed profile reactivates it as a member.
-  await panel
-    .getByTestId("organization-member-email")
-    .fill(GRANTEE_EMAIL);
+  await panel.getByTestId("organization-member-email").fill(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-member-role-select")
     .selectOption("organization-member");
@@ -911,9 +928,7 @@ test("owner manages the Organization member directory", async ({ page }) => {
   await expect(rowB).toHaveAttribute("data-status", "active", {
     timeout: 20000,
   });
-  expect(memberState(GRANTEE_EMAIL)).toBe(
-    "organization-member|active",
-  );
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-member|active");
 
   await writeFile(
     join(EVIDENCE, "p0-011e-members.json"),
