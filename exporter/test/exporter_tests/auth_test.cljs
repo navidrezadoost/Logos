@@ -49,55 +49,49 @@
         (t/is (= :object-not-found (:code (ex-data error))))
         (t/is (not (contains? (ex-data error) :profile-id)))))))
 
-(t/deftest invalid-session-resolution-is-cached-for-sixty-seconds
+(t/deftest unresolved-session-is-checked-again-on-the-next-request
   (t/async done
-    (let [now       (atom 1000)
-          fetches   (atom 0)
+    (let [fetches   (atom 0)
+          resolved? (atom false)
+          profile   (uuid/next)
           resolver  (auth/create-profile-id-resolver
                      (fn [_]
                        (swap! fetches inc)
-                       (p/resolved uuid/zero))
-                     #(deref now))]
-      (-> (resolver "invalid-token")
+                       (p/resolved (if @resolved? profile uuid/zero))))]
+      (-> (resolver "session-token")
           (p/mcat (fn [first-result]
-                    (swap! now + 59999)
-                    (p/then (resolver "invalid-token")
-                            (fn [cached-result]
-                              (swap! now inc)
-                              (p/then (resolver "invalid-token")
-                                      (fn [expired-result]
-                                        [first-result cached-result expired-result]))))))
+                    (reset! resolved? true)
+                    (p/then (resolver "session-token")
+                            (fn [second-result]
+                              [first-result second-result]))))
           (p/then (fn [results]
-                    (t/is (= [nil nil nil] results))
+                    (t/is (= [nil profile] results))
                     (t/is (= 2 @fetches))
                     (done)))
           (p/catch (fn [error]
                      (t/is false (str "resolver test failed: " error))
                      (done)))))))
 
-(t/deftest revoked-session-remains-cached-until-sixty-second-expiry
+(t/deftest revoked-session-is-rejected-on-the-next-request
   (t/async done
-    (let [now       (atom 1000)
-          revoked?  (atom false)
-          fetches   (atom 0)
-          profile   (uuid/next)
-          resolver  (auth/create-profile-id-resolver
-                     (fn [_]
-                       (swap! fetches inc)
-                       (p/resolved (if @revoked? uuid/zero profile)))
-                     #(deref now))]
-      (-> (resolver "session-token")
-          (p/mcat (fn [first-result]
-                    (reset! revoked? true)
-                    (swap! now + 59999)
-                    (p/then (resolver "session-token")
-                            (fn [cached-result]
-                              (swap! now inc)
-                              (p/then (resolver "session-token")
-                                      (fn [refreshed-result]
-                                        [first-result cached-result refreshed-result]))))))
+    (let [revoked? (atom false)
+          fetches  (atom 0)
+          profile  (uuid/next)
+          resolver (auth/create-profile-id-resolver
+                    (fn [_]
+                      (swap! fetches inc)
+                      (p/resolved (if @revoked? uuid/zero profile))))
+          requests (with-redefs [auth/resolve-profile-id resolver]
+                     (let [first-request (auth/require-profile-id "session-token")]
+                       (reset! revoked? true)
+                       (let [second-request (-> (auth/require-profile-id "session-token")
+                                                (p/then (fn [result] {:profile result}))
+                                                (p/catch (fn [error]
+                                                           {:code (:code (ex-data error))})))]
+                         (p/all [first-request second-request]))))]
+      (-> requests
           (p/then (fn [results]
-                    (t/is (= [profile profile nil] results))
+                    (t/is (= [profile {:code :authentication-required}] results))
                     (t/is (= 2 @fetches))
                     (done)))
           (p/catch (fn [error]
