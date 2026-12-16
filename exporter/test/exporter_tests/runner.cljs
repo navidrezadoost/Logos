@@ -204,8 +204,9 @@
                     result (.call (.-cljs$core$IFn$_invoke$arity$1 value)
                                   value
                                   (fn []
-                                    (vreset! finished? true)
-                                    (done)))]
+                                    (when-not @finished?
+                                      (vreset! finished? true)
+                                      (done))))]
                 (when (and (some? result) (fn? (.-then result)))
                   (.then result
                          (fn [_] nil)
