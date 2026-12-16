@@ -161,6 +161,42 @@
   (exec-one! "DELETE FROM project_profile_rel
                WHERE project_id = ? AND profile_id = ?" project-id profile-id))
 
+(defn- open-lock-holder
+  []
+  (let [conn (db/open th/*pool*)]
+    (db/exec-one! conn ["SET idle_in_transaction_session_timeout = 0"])
+    conn))
+
+(defn- wait-for-blocked-backend
+  [blocker-pid]
+  (loop [attempt 0]
+    (let [blocked-pid
+          (:pid (exec-one! "SELECT pid FROM pg_stat_activity
+                             WHERE datname = current_database()
+                               AND ? = ANY(pg_blocking_pids(pid))
+                             LIMIT 1"
+                            (long blocker-pid)))]
+      (cond
+        (some? blocked-pid) blocked-pid
+        (< attempt 80) (do (Thread/sleep 100)
+                           (recur (inc attempt)))
+        :else nil))))
+
+(defn- wait-for-blocked-backends
+  [expected]
+  (loop [attempt 0]
+    (let [blocked-count
+          (:n (exec-one! "SELECT count(*) AS n FROM pg_stat_activity
+                           WHERE datname = current_database()
+                             AND wait_event_type = 'Lock'
+                             AND cardinality(pg_blocking_pids(pid)) > 0
+                             AND query ILIKE '%logos_branch_review%'"))]
+      (cond
+        (>= blocked-count expected) blocked-count
+        (< attempt 80) (do (Thread/sleep 100)
+                           (recur (inc attempt)))
+        :else blocked-count))))
+
 (defn- create-org-project!
   [owner]
   (let [team-id (:default-team-id owner)
@@ -639,6 +675,128 @@
       (t/is (th/ex-of-code? (:error (approve! reviewer (:id review) 1))
                             :review-reviewer-ineligible))
       (t/is (= "open" (:status (review-row (:id review))))))))
+
+(t/deftest reviewer-demoted-while-approval-waits-for-file-lock-is-denied
+  (let [{:keys [owner project file branch]} (org-fixture)
+        reviewer (th/create-profile* 2 {:is-active true})]
+    (grant-project! (:id project) (:id reviewer) "project-admin")
+    (let [review (:result (create-review! owner (:id branch) (:id file)))]
+      (assign-reviewer! owner (:id review) (:email reviewer))
+      (let [holder (open-lock-holder)]
+        (try
+          (db/exec-one! holder ["BEGIN"])
+          (db/xact-lock! holder (:source-file-id review))
+          (let [holder-pid (:pid (db/exec-one! holder
+                                               ["SELECT pg_backend_pid() AS pid"]))
+                approval  (future (approve! reviewer (:id review)
+                                             (:generation review)))
+                blocked-pid (wait-for-blocked-backend holder-pid)
+                demoted (th/command! {::th/type :update-logos-organization-project-grant
+                                      ::rpc/profile-id (:id owner)
+                                      :project-id (:id project)
+                                      :email (:email reviewer)
+                                      :role "project-viewer"})]
+            (t/is (some? blocked-pid)
+                  "approval is waiting on the held file advisory lock")
+            (t/is (nil? (:error demoted)) (pr-str demoted))
+            (t/is (= {:is-owner false :is-admin false :can-edit false}
+                     (exec-one! "SELECT is_owner, is_admin, can_edit
+                                   FROM project_profile_rel
+                                  WHERE project_id = ? AND profile_id = ?"
+                                (:id project) (:id reviewer)))
+                  "the assigned reviewer keeps read access but loses approval authority")
+            (db/exec-one! holder ["COMMIT"])
+            (let [result (deref approval 20000 ::timeout)]
+              (t/is (not= ::timeout result))
+              (t/is (th/ex-of-code? (:error result) :review-reviewer-ineligible)
+                    "approval rechecks reviewer eligibility after waiting")
+              (t/is (= "open" (:status (review-row (:id review))))
+                    "the review remains open after denied approval")
+              (t/is (= ["created" "reviewer-assigned"]
+                       (event-types (:id review)))
+                    "a denied approval does not append an approval event")))
+          (finally
+            (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+            (.close holder)))))))
+
+(t/deftest concurrent-approval-and-resubmission-preserve-generation
+  (let [{:keys [owner project file branch]} (org-fixture)
+        reviewer (th/create-profile* 2 {:is-active true})]
+    (grant-project! (:id project) (:id reviewer) "project-owner")
+    (let [review (:result (create-review! owner (:id branch) (:id file)))]
+      (assign-reviewer! owner (:id review) (:email reviewer))
+      (let [holder (open-lock-holder)]
+        (try
+          (db/exec-one! holder ["BEGIN"])
+          (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                                 WHERE id = ? FOR UPDATE"
+                               (:id review)])
+          (let [start        (java.util.concurrent.CountDownLatch. 1)
+                approval   (future (.await start)
+                                   (approve! reviewer (:id review) 1))
+                resubmission (future (.await start)
+                                     (resubmit! owner (:id review)))]
+            (.countDown start)
+            (t/is (= 2 (wait-for-blocked-backends 2))
+                  "both state changes wait on the same review row lock")
+            (db/exec-one! holder ["COMMIT"])
+            (let [approved (deref approval 20000 ::timeout)
+                  resubmitted (deref resubmission 20000 ::timeout)
+                  final-review (review-row (:id review))
+                  expected-events (if (nil? (:error approved))
+                                    ["created" "reviewer-assigned" "approved" "resubmitted"]
+                                    ["created" "reviewer-assigned" "resubmitted"])]
+              (t/is (not= ::timeout approved))
+              (t/is (not= ::timeout resubmitted))
+              (t/is (nil? (:error resubmitted)) (pr-str resubmitted))
+              (when (:error approved)
+                (t/is (th/ex-of-code? (:error approved) :review-generation-stale)))
+              (t/is (= "open" (:status final-review)))
+              (t/is (= 2 (:generation final-review)))
+              (t/is (nil? (:decided-at final-review)))
+              (t/is (= expected-events (event-types (:id review))))))
+          (finally
+            (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+            (.close holder)))))))
+
+(t/deftest concurrent-approval-and-cancellation-leave-review-cancelled
+  (let [{:keys [owner project file branch]} (org-fixture)
+        reviewer (th/create-profile* 2 {:is-active true})]
+    (grant-project! (:id project) (:id reviewer) "project-owner")
+    (let [review (:result (create-review! owner (:id branch) (:id file)))]
+      (assign-reviewer! owner (:id review) (:email reviewer))
+      (let [holder (open-lock-holder)]
+        (try
+          (db/exec-one! holder ["BEGIN"])
+          (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                                 WHERE id = ? FOR UPDATE"
+                               (:id review)])
+          (let [start        (java.util.concurrent.CountDownLatch. 1)
+                approval   (future (.await start)
+                                   (approve! reviewer (:id review) 1))
+                cancellation (future (.await start)
+                                     (cancel! owner (:id review)))]
+            (.countDown start)
+            (t/is (= 2 (wait-for-blocked-backends 2))
+                  "both state changes wait on the same review row lock")
+            (db/exec-one! holder ["COMMIT"])
+            (let [approved (deref approval 20000 ::timeout)
+                  cancelled (deref cancellation 20000 ::timeout)
+                  final-review (review-row (:id review))
+                  events (event-types (:id review))]
+              (t/is (not= ::timeout approved))
+              (t/is (not= ::timeout cancelled))
+              (t/is (nil? (:error cancelled)) (pr-str cancelled))
+              (when (:error approved)
+                (t/is (th/ex-of-code? (:error approved) :review-cancelled)))
+              (t/is (= "cancelled" (:status final-review)))
+              (t/is (= "cancelled" (last events)))
+              (t/is (or (= ["created" "reviewer-assigned" "cancelled"] events)
+                        (= ["created" "reviewer-assigned" "approved" "cancelled"]
+                           events)))))
+          (finally
+            (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+            (.close holder)))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 11. Archived branch and inactive Organization
