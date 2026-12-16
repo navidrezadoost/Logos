@@ -92,13 +92,9 @@
   [{:keys [:request/params :request/auth-token] :as exchange}]
   (let [{:keys [cmd wait] :as params} (export/conform-params params)]
     (l/debug :hint "process-request" :cmd cmd)
-    (->> (auth/resolve-profile-id auth-token)
+    (->> (auth/resolve-export-profile-id auth-token params)
          (p/mcat (fn [profile-id]
-                   ;; The session wins when there is one; the body value stays
-                   ;; the fallback so nothing that used to work stops working.
-                   (export/export! auth-token (cond-> params
-                                                (some? profile-id)
-                                                (assoc :profile-id profile-id)))))
+                   (export/export! auth-token (assoc params :profile-id profile-id))))
          (p/mcat (fn [{:keys [resource pending]}]
                    (if wait
                      (p/fmap (fn [resource]

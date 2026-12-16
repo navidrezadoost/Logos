@@ -177,7 +177,10 @@
              :page-id (:page-id part1)
              :share-id (:share-id part1)
              :name    (:name part1)
-             :token   token
+             ;; Anonymous share-link requests have no session cookie. The
+             ;; backend resolves the guest profile and validates share-id.
+             ;; Keep the renderer contract's token value string-shaped.
+             :token   (or token "")
              :type    (:type part1)
              :scale   (:scale part1)
              :objects (mapv part-entry->object part)})
