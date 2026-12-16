@@ -16,6 +16,7 @@ import mustache from "mustache";
 import pLimit from "p-limit";
 import ppt from "pretty-time";
 import wpool from "workerpool";
+import { JSDOM } from "jsdom";
 
 import { buildFontsPreviewSprite } from "./build-fonts-preview.js";
 
@@ -212,56 +213,142 @@ export async function ensureDirectories() {
   await fs.mkdir("./resources/public/css/", { recursive: true });
 }
 
-// Stylesheet hrefs in a mustache template (`href="css/<file>.css`), without
-// the query string. `debugOnly` is true when the link sits inside an
-// `{{#isDebug}}` section. These are the files a served page needs on disk.
-export function linkedStylesheets(template) {
-  const result = [];
-  let depth = 0;
-  for (const line of template.split("\n")) {
-    if (line.includes("{{#isDebug}}")) {
-      depth += 1;
+// The page origin used only to resolve hrefs with the standard URL parser.
+// It stays inside this process and matches no real host: the generated page
+// is served from this distribution root, so a relative href (`css/ui.css`,
+// `./css/ui.css`) or a root-relative href (`/css/ui.css`) resolves under it,
+// while any other scheme or host is a different origin. A protocol-relative
+// href such as `//cdn.example/x.css` resolves to `https://cdn.example/x.css`
+// and is therefore external, not a local path.
+const DISTRIBUTION_ORIGIN = "https://distribution.invalid";
+const DISTRIBUTION_BASE = DISTRIBUTION_ORIGIN + "/";
+
+// Stylesheet hrefs in a rendered HTML document, resolved with the standard
+// WHATWG URL parser instead of string heuristics. Parses the document with a
+// real HTML parser (jsdom), so the check sees exactly the links a browser
+// would see in the generated page, in both development and production builds.
+//
+// Each entry has `href` (as written), `file` (the path under the page root,
+// for example `css/ui.css`, or null when the href is not a local reference or
+// its path cannot name a file under the root), and `external` (true for a URL
+// on another origin, including protocol-relative, `data:` and `blob:` URLs).
+// The URL parser drops the query string and fragment, so
+// `css/ui.css?version=x#frag` resolves to `css/ui.css`.
+export function linkedStylesheets(html) {
+  const window = new JSDOM(html).window;
+  const links = window.document.querySelectorAll(
+    'link[rel~="stylesheet"][href]',
+  );
+  return [...links].map((link) => {
+    const raw = link.getAttribute("href");
+    let resolved = null;
+    try {
+      resolved = new window.URL(raw, DISTRIBUTION_BASE);
+    } catch {
+      resolved = null;
     }
-    const match = line.match(/href="(?:\\.\/)?css\/([a-z0-9._-]+\.css)/);
-    if (match) result.push({ file: match[1], debugOnly: depth > 0 });
-    if (line.includes("{{/isDebug}}")) {
-      depth -= 1;
+    // An href that carries an explicit scheme or authority (an absolute or
+    // protocol-relative URL) is never a reference into this distribution,
+    // even when it happens to name the resolver origin.
+    const explicit = /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//");
+    const external = explicit || resolved?.origin !== DISTRIBUTION_ORIGIN;
+    let file = null;
+    if (resolved && !external) {
+      // URL resolution already collapsed "." and ".." segments. A result that
+      // still escapes the page root (for example leading "..") cannot name a
+      // file under the distribution, so it is left unresolved.
+      const relative = resolved.pathname.replace(/^\/+/, "");
+      const stayed = ph.posix.normalize(relative);
+      file = stayed.startsWith("..") ? null : stayed;
+    }
+    return { href: raw, file, external };
+  });
+}
+
+// The stylesheet hrefs this build does not validate, with the reason. They
+// are documented here so a reviewer can see the exclusion is deliberate.
+// Hosted (external) stylesheets are not produced by this build and may not
+// be reachable from the build; links outside `css/` are not part of the
+// distribution contract (for example the storybook-only `ds.css` under its
+// own path, or a vendor stylesheet); a path that escapes the page root is
+// refused rather than followed. None of these reach the filesystem check.
+export function excludedStylesheetReason(link) {
+  if (link.external) return "external";
+  if (link.file === null) return "escapesRoot";
+  if (!link.file.startsWith("css/")) return "outsideCss";
+  return null;
+}
+
+// A stylesheet must be a readable, non-empty regular file under `baseDir`.
+// A missing file, a directory named like a stylesheet, an unreadable file or
+// an empty placeholder are all failures; they would all serve a 404, a wrong
+// content type or an empty stylesheet. Returns a reason string or null.
+export function checkStylesheetFile(file, baseDir) {
+  const path = ph.join(baseDir, file);
+  let stat;
+  try {
+    stat = fsSync.statSync(path);
+  } catch (cause) {
+    return cause.code === "ENOENT" ? "missing" : `unreadable (${cause.code})`;
+  }
+  if (!stat.isFile()) {
+    return stat.isDirectory() ? "directory" : "not a regular file";
+  }
+  if (stat.size === 0) {
+    return "empty";
+  }
+  try {
+    fsSync.accessSync(path, fsSync.constants.R_OK);
+  } catch {
+    return "unreadable";
+  }
+  return null;
+}
+
+// Check every stylesheet linked by the generated HTML. Stylesheets linked
+// from the page under `css/` are required in every build; nothing is inferred
+// from the template. `baseDir` and `check` are injectable for tests. `file`
+// is relative to `baseDir` (for example `css/ui.css`). Links the build does
+// not own (external, outside `css/`, or escaping the root) are skipped and
+// never reach `check`, so the check cannot inspect files outside the
+// authorized distribution directory.
+export function verifyDistributionCss(
+  html,
+  { baseDir = "resources/public/", check = checkStylesheetFile } = {},
+) {
+  const problems = [];
+  for (const link of linkedStylesheets(html)) {
+    if (excludedStylesheetReason(link) !== null) {
+      continue;
+    }
+    const relative = link.file;
+    const reason = check(relative, baseDir);
+    if (reason !== null) {
+      problems.push({
+        file: relative.slice("css/".length),
+        reason,
+      });
     }
   }
-  return result;
+  return problems;
 }
 
-// Return the stylesheets linked by `template` that are not on disk under
-// `resources/public/css/`. `debug.css` is only required in debug builds,
-// matching the `{{#isDebug}}` guard in the template. `exists`, `isDebug` and
-// `cssDir` are injectable for tests.
-export function verifyDistributionCss(
-  template,
-  {
-    isDebug = IS_DEBUG,
-    cssDir = "resources/public/css/",
-    exists = (file) => fsSync.existsSync(ph.join(cssDir, file)),
-  } = {},
-) {
-  return linkedStylesheets(template)
-    .filter((link) => !link.debugOnly || isDebug)
-    .map((link) => link.file)
-    .filter((file) => !exists(file));
-}
-
-// Fail the asset build when index.html would link a stylesheet that the
-// build did not produce. `main.css`/`debug.css` come from `compileStyles()`;
-// `ui.css` comes from the shared UI package build and is copied on opposite
-// order in a fresh checkout, so a missing file used to ship as a 404.
+// Fail the asset build when index.html links a stylesheet that is missing,
+// not a regular non-empty readable file, or otherwise would not be served.
+// `main.css`/`debug.css` come from `compileStyles()`; `ui.css` comes from the
+// shared UI package build and is copied on opposite order in a fresh
+// checkout, so a missing file used to ship as a 404. Validation runs on the
+// generated HTML so development and production builds each check exactly the
+// stylesheets their index.html links.
 export async function ensureDistributionCss() {
-  const template = await fs.readFile("resources/templates/index.mustache", {
+  const html = await fs.readFile("resources/public/index.html", {
     encoding: "utf8",
   });
-  const missing = verifyDistributionCss(template);
-  if (missing.length > 0) {
+  const problems = verifyDistributionCss(html);
+  if (problems.length > 0) {
     throw new Error(
-      "missing distribution stylesheets: " +
-        missing.join(", ") +
+      "invalid distribution stylesheets: " +
+        problems.map((p) => `${p.file} (${p.reason})`).join(", ") +
         " (run `pnpm install` and build @penpot/ui)",
     );
   }
