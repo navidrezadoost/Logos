@@ -253,6 +253,24 @@
        (let [max-age (cf/get :auth-token-cookie-max-age default-cookie-max-age)]
          (pos? (compare (ct/now) (ct/plus modified-at max-age))))))
 
+(defn- session-absolute-expired?
+  [{:keys [created-at]}]
+  (and (ct/inst? created-at)
+       (let [max-age (cf/get :auth-token-cookie-max-age-absolute
+                             default-cookie-max-age-absolute)]
+         (pos? (compare (ct/now) (ct/plus created-at max-age))))))
+
+(defn valid-session?
+  "Returns true when the stored session still belongs to profile-id and has
+  not exceeded its idle or absolute lifetime. Used to revalidate long-lived
+  authenticated connections between HTTP requests."
+  [manager session-id profile-id]
+  (when-let [session (and (uuid? session-id)
+                          (read-session manager session-id))]
+    (and (= profile-id (:profile-id session))
+         (not (session-expired? session))
+         (not (session-absolute-expired? session)))))
+
 (defn- wrap-authz
   [handler {:keys [::manager] :as cfg}]
   (assert (manager? manager) "expected valid session manager")

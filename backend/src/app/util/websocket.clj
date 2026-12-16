@@ -22,7 +22,8 @@
    java.nio.ByteBuffer))
 
 (def noop (constantly nil))
-(def identity-3 (fn [_ _ o] o))
+(def identity-2 (fn [_ message] message))
+(def drop-message (Object.))
 (def max-missed-heartbeats 3)
 (def heartbeat-interval 5000)
 
@@ -71,8 +72,8 @@
                    output-buff-size 64
                    idle-timeout 60000
                    on-connect identity
-                   on-snd-message identity-3
-                   on-rcv-message identity-3}
+                   on-snd-message identity-2
+                   on-rcv-message identity}
               :as options}]
 
   (assert (fn? on-rcv-message) "'on-rcv-message' should be a function")
@@ -82,7 +83,9 @@
   (let [input-ch   (sp/chan :buf input-buff-size)
         output-ch  (sp/chan :buf output-buff-size)
         hbeat-ch   (sp/chan :buf (sp/sliding-buffer 6))
-        close-ch   (sp/chan)
+        ;; Invalid-session callbacks may run on the I/O loop itself. A small
+        ;; buffer lets them request shutdown without blocking that loop.
+        close-ch   (sp/chan :buf 1)
         ip-addr    (inet/parse-request request)
         uagent     (yreq/get-header request "user-agent")
         id         (uuid/next)
@@ -180,10 +183,12 @@
               (recur i))
 
             (identical? p output-ch)
-            (let [message (on-snd-message msg)
-                  message (t/encode-str message {:type :json-verbose})]
-              (yws/send channel message)
-              (recur i))))))
+            (let [message (on-snd-message wsp msg)]
+              (if (identical? message drop-message)
+                (recur i)
+                (when (some? message)
+                  (yws/send channel (t/encode-str message {:type :json-verbose}))
+                  (recur i))))))))
 
     (catch InterruptedException _cause
       (l/dbg :hint "websocket thread interrumpted" :conn-id id))
@@ -200,19 +205,16 @@
     (finally
       (try
         (handler wsp {:type :close})
-
-        (when (yws/open? channel)
-          ;; NOTE: we need to ignore all exceptions here because
-          ;; there can be a race condition that first returns that
-          ;; channel is connected but on closing, will raise that
-          ;; channel is already closed.
-          (ex/ignoring
-           (yws/close channel 8899 "terminated")))
-
-        (when-let [on-disconnect (::on-disconnect wsp)]
-          (on-disconnect))
-
-        (catch Throwable cause
-          (throw cause)))
+        (finally
+          (try
+            (when (yws/open? channel)
+              ;; NOTE: we need to ignore all exceptions here because
+              ;; there can be a race condition that first returns that
+              ;; channel is connected but on closing, will raise an error.
+              (ex/ignoring
+               (yws/close channel 8899 "terminated")))
+            (finally
+              (when-let [on-disconnect (::on-disconnect wsp)]
+                (on-disconnect))))))
 
       (l/trc :hint "websocket thread terminated" :conn-id id))))

@@ -23,6 +23,7 @@
    [app.features.logical-deletion]
    [app.http :as-alias http]
    [app.http.client :as httpc]
+   [app.http.websocket :as ws-server]
    [app.loggers.webhooks :as webhooks]
    [app.main :as main]
    [app.migrations]
@@ -33,6 +34,7 @@
    [app.rpc.commands.projects]
    [app.rpc.commands.teams]
    [app.storage :as sto]
+   [app.util.websocket :as util-ws]
    [app.worker :as wrk]
    [backend-tests.helpers :as th]
    [clojure.java.io :as io]
@@ -45,6 +47,7 @@
   (:import
    java.io.ByteArrayOutputStream
    java.io.StringWriter
+   java.net.URI
    java.net.http.HttpClient
    java.net.http.HttpRequest
    java.net.http.HttpRequest$BodyPublishers
@@ -53,7 +56,6 @@
    java.net.http.WebSocket
    java.net.http.WebSocket$Builder
    java.net.http.WebSocket$Listener
-   java.net.URI
    java.sql.DriverManager
    java.util.concurrent.TimeUnit))
 
@@ -72,10 +74,7 @@
 (def ^:private base-uri (str "http://127.0.0.1:" http-port))
 
 (def ^:private storage-dir
-  (str (java.nio.file.Files/createTempDirectory
-        (java.nio.file.Paths/get "/tmp" (make-array String 0))
-        "penpot-p014a-org-http-"
-        (make-array java.nio.file.attribute.FileAttribute 0))))
+  (str th/*test-storage-dir*))
 
 (defn- validate-isolated-target!
   []
@@ -200,7 +199,7 @@
                                     END LOOP; END $$;"])))
   (next))
 
-(t/use-fixtures :each (th/serial reset-isolated-database))
+(t/use-fixtures :each (th/serial reset-isolated-database th/clean-storage))
 
 ;; ---------------------------------------------------------------------------
 ;; HTTP helpers
@@ -262,6 +261,31 @@
                                  :body params
                                  :cookie cookie})]
      (assoc response :data (read-json (:body response))))))
+
+(declare ^:private update-file-request-at)
+
+(defn- update-file-request
+  [client cookie file-id changes]
+  (let [file (:data (rpc client cookie "get-file" {:id file-id}))]
+    (update-file-request-at client cookie file-id file changes)))
+
+(defn- update-file-request-at
+  [client cookie file-id file changes]
+  (let [body     {:id (if (uuid? file-id) file-id (java.util.UUID/fromString file-id))
+                  :session-id (uuid/next)
+                  :revn (:revn file)
+                  :vern (:vern file)
+                  :changes changes}
+        response (jhttp/send {:method :post
+                              :uri (str base-uri "/api/rpc/command/update-file")
+                              :headers {"accept" "application/json"
+                                        "content-type" "application/transit+json"
+                                        "x-client" "penpot-test"
+                                        "cookie" cookie}
+                              :body (tr/encode-str body {:type :json})
+                              :timeout 20000}
+                             {:client client :as :string})]
+    (assoc response :data (read-json (:body response)))))
 
 (defn- login!
   [client email password]
@@ -1253,6 +1277,22 @@
         (> (System/currentTimeMillis) deadline) false
         :else (do (Thread/sleep 50) (recur))))))
 
+(defn- ws-wait-until!
+  [pred timeout-ms]
+  (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
+    (loop []
+      (cond
+        (pred) true
+        (> (System/currentTimeMillis) deadline) false
+        :else (do (Thread/sleep 25) (recur))))))
+
+(defn- ws-connection-for-profile
+  [profile-id]
+  (some (fn [[_ connection]]
+          (when (= profile-id (::ws-server/profile-id connection))
+            connection))
+        @ws-server/state))
+
 (defn- ws-close!
   [{:keys [ws]}]
   (try
@@ -1281,28 +1321,120 @@
         (ws-send! g-ws {:type :subscribe-file :file-id (:id file)})
         (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
         (t/is (ws-wait-for! (:received owner-ws)
-                            #(contains? #{:join-file :presence} (:type %)) 5000))
+                            #(and (= :join-file (:type %))
+                                  (= (:id grantee) (:profile-id %)))
+                            5000))
+
+        ;; Pointer state from one authorized editor reaches the other live
+        ;; socket on the subscribed File topic.
+        (ws-send! g-ws {:type :pointer-update
+                        :file-id (:id file)
+                        :position {:x 12 :y 34}
+                        :zoom 1.25})
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :pointer-update (:type %))
+                                  (= (:id grantee) (:profile-id %))
+                                  (= {:x 12 :y 34} (:position %)))
+                            5000))
+
+        ;; A native authenticated File edit emits a change event that both
+        ;; designers receive, and the next authenticated read sees its revision.
+        (let [file-data (get-in (rpc client (:cookie grantee) "get-file"
+                                     {:id (:id file)})
+                                [:data])
+              page-id   (first (get-in file-data [:data :pages]))
+              before    (:revn file-data)
+              edit      (update-file-request
+                         client (:cookie grantee) (:id file)
+                         [{:type :mod-page
+                           :id (->uuid page-id)
+                           :name "collaborative update"}])]
+          (t/is (= 200 (:status edit)) (pr-str (:data edit)))
+          (t/is (ws-wait-for! (:received owner-ws)
+                              #(and (= :file-change (:type %))
+                                    (= (inc before) (:revn %)))
+                              5000))
+          (t/is (ws-wait-for! (:received g-ws)
+                              #(and (= :file-change (:type %))
+                                    (= (inc before) (:revn %)))
+                              5000))
+          (t/is (= (inc before)
+                   (get-in (rpc client cookie "get-file" {:id (:id file)})
+                           [:data :revn]))))
+
+        ;; Two distinct page additions submitted from the same captured
+        ;; revision must both persist when their requests overlap.
+        (let [base-file (get-in (rpc client cookie "get-file" {:id (:id file)})
+                                [:data])
+              page-a    (uuid/next)
+              page-b    (uuid/next)
+              start     (promise)
+              edit-a    (future
+                          @start
+                          (update-file-request-at
+                           client cookie (:id file) base-file
+                           [{:type :add-page :id page-a :name "parallel-a"}]))
+              edit-b    (future
+                          @start
+                          (update-file-request-at
+                           client (:cookie grantee) (:id file) base-file
+                           [{:type :add-page :id page-b :name "parallel-b"}]))]
+          (deliver start true)
+          (let [result-a @edit-a
+                result-b @edit-b
+                current  (get-in (rpc client cookie "get-file" {:id (:id file)})
+                                 [:data])
+                pages    (set (get-in current [:data :pages]))]
+            (t/is (= 200 (:status result-a)) (pr-str (:data result-a)))
+            (t/is (= 200 (:status result-b)) (pr-str (:data result-b)))
+            (t/is (contains? pages (str page-a)))
+            (t/is (contains? pages (str page-b)))
+            (t/is (= (+ 2 (:revn base-file)) (:revn current)))))
+
+        ;; A fresh socket can rejoin after reconnect; a new authenticated read
+        ;; returns the complete persisted revision, including both edits.
+        (let [reconnected (ws-connect! (:cookie grantee) (uuid/next))]
+          (try
+            (ws-send! reconnected {:type :subscribe-file :file-id (:id file)})
+            (t/is (ws-wait-for! (:received owner-ws)
+                                #(and (= :join-file (:type %))
+                                      (= (:id grantee) (:profile-id %)))
+                                5000))
+            (let [reloaded (get-in (rpc client (:cookie grantee) "get-file"
+                                        {:id (:id file)})
+                                   [:data])]
+              (t/is (pos? (:revn reloaded)))
+              (t/is (= 3 (count (get-in reloaded [:data :pages])))))
+            (finally
+              (ws-close! reconnected))))
 
         ;; Both authorized subscribers receive a file topic message.
         (publish! {:type :file-change :file-id (str (:id file))
                    :revn 2 :lagged false})
         (t/is (ws-wait-for! (:received owner-ws)
-                            #(= :file-change (:type %)) 5000))
+                            #(and (= :file-change (:type %))
+                                  (= 2 (:revn %))) 5000))
         (t/is (ws-wait-for! (:received g-ws)
-                            #(= :file-change (:type %)) 5000))
+                            #(and (= :file-change (:type %))
+                                  (= 2 (:revn %))) 5000))
 
         ;; Revocation stops delivery on the live connection.
-        (revoke-project! project-id (:id grantee))
-        (reset! (:received g-ws) [])
-        (publish! {:type :file-change :file-id (str (:id file))
-                   :revn 3 :lagged false})
-        (Thread/sleep 1500)
-        (t/is (not-any? #(= :file-change (:type %)) @(:received g-ws)))
+        (let [grantee-connection (ws-connection-for-profile (:id grantee))
+              grantee-state (::util-ws/state grantee-connection)]
+          (revoke-project! project-id (:id grantee))
+          (reset! (:received g-ws) [])
+          (publish! {:type :file-change :file-id (str (:id file))
+                     :revn 3 :lagged false})
+          (Thread/sleep 1500)
+          (t/is (not-any? #(= :file-change (:type %)) @(:received g-ws)))
+          (t/is (ws-wait-until! #(nil? (::ws-server/file-subscription @grantee-state))
+                                5000)
+                "the revoked file subscription is cleaned up")
 
         ;; The owner still receives the same message after the revocation.
-        (t/is (ws-wait-for! (:received owner-ws)
-                            #(and (= :file-change (:type %))
-                                  (= 3 (:revn %))) 5000))
+          (t/is (ws-wait-for! (:received owner-ws)
+                              #(and (= :file-change (:type %))
+                                    (= 3 (:revn %))) 5000)))
         (finally
           (ws-close! owner-ws)
           (ws-close! g-ws))))
@@ -1317,6 +1449,189 @@
           (t/is (not-any? #(= :join-file (:type %)) @(:received m-ws)))
           (finally
             (ws-close! m-ws)))))))
+
+(t/deftest websocket-session-revocation-stops-file-delivery
+  (let [client   (http-client)
+        owner    (signup! client 1 "a-ws-session-owner@example.com")
+        team-id  (:default-team-id owner)
+        {:keys [cookie]} owner
+        {:keys [project-id]} (create-org-project!
+                              client cookie team-id "WS Session Project")
+        file     (create-file! 1 (->uuid project-id) (:id owner) "ws-session-file")
+        msgbus   (::mbus/msgbus th/*system*)
+        publish! (fn []
+                   (mbus/pub! msgbus :topic (:id file)
+                              :message {:type :file-change
+                                        :file-id (str (:id file))
+                                        :revn 7
+                                        :lagged false}))]
+    (let [client-session-id (uuid/next)
+          owner-ws          (ws-connect! cookie client-session-id)]
+      (try
+        (t/is (ws-wait-until! #(some? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "the authenticated connection reaches the server registry")
+        (let [connection (ws-connection-for-profile (:id owner))]
+          (t/is (= client-session-id (::ws-server/session-id connection))
+                "the client collaboration-session id is retained separately")
+          (t/is (uuid? (::ws-server/authenticated-session-id connection))
+                "the authenticated HTTP session id is stored separately")
+          (t/is (not= (::ws-server/session-id connection)
+                      (::ws-server/authenticated-session-id connection))
+                "the client id cannot stand in for the authenticated session"))
+        (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        ;; This protocol has no subscription acknowledgement; allow the
+        ;; server-side handler to attach the shared-bus listener before probe.
+        (Thread/sleep 250)
+        (mbus/pub! msgbus :topic (:id file)
+                   :message {:type :file-change
+                             :file-id (str (:id file))
+                             :revn 6
+                             :lagged false})
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :file-change (:type %)) (= 6 (:revn %))) 5000))
+        (reset! (:received owner-ws) [])
+
+        ;; A server-side session revocation must also end the authority of an
+        ;; already-open WebSocket, not only reject its next HTTP handshake.
+        (db-exec! "DELETE FROM http_session_v2 WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (publish!)
+        (t/is (not (ws-wait-for! (:received owner-ws)
+                                 #(and (= :file-change (:type %)) (= 7 (:revn %)))
+                                 1500)))
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "the server closes an invalidated live connection")
+        (t/is (ws-wait-until! #(nil? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "the connection registry releases the invalidated socket")
+        (finally
+          (ws-close! owner-ws))))))
+
+(t/deftest websocket-session-revocation-rejects-incoming-subscription
+  (let [client  (http-client)
+        owner   (signup! client 1 "a-ws-incoming-revoke@example.com")
+        team-id (->uuid (:default-team-id owner))
+        owner-ws (ws-connect! (:cookie owner) (uuid/next))]
+    (try
+      (t/is (ws-wait-until! #(some? (ws-connection-for-profile (:id owner)))
+                            5000)
+            "the authenticated connection reaches the server registry")
+      (let [connection (ws-connection-for-profile (:id owner))
+            connection-id (::util-ws/id connection)
+            state (::util-ws/state connection)]
+        (db-exec! "DELETE FROM http_session_v2 WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (ws-send! owner-ws {:type :subscribe-team :team-id team-id})
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "a request on a revoked session closes the connection")
+        (t/is (nil? (::ws-server/team-subscription @state))
+              "the rejected request does not create a team subscription")
+        (t/is (not-any? #{connection-id}
+                        (ws-server/repl-get-connections-for-team team-id))
+              "the revoked connection is removed from team delivery state"))
+      (finally
+        (ws-close! owner-ws)))))
+
+(t/deftest websocket-team-membership-revocation-stops-team-delivery
+  (let [client   (http-client)
+        owner    (signup! client 1 "a-ws-team-revoke@example.com")
+        team-id  (->uuid (:default-team-id owner))
+        msgbus   (::mbus/msgbus th/*system*)
+        publish! (fn [id]
+                   (mbus/pub! msgbus :topic team-id
+                              :message {:type :team-change :event-id id}))]
+    (let [owner-ws (ws-connect! (:cookie owner) (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-team :team-id team-id})
+        (Thread/sleep 250)
+        (publish! 1)
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(= 1 (:event-id %))
+                            5000))
+        (let [connection (ws-connection-for-profile (:id owner))
+              state      (::util-ws/state connection)]
+          (db-exec! "DELETE FROM team_profile_rel
+                      WHERE team_id = ? AND profile_id = ?"
+                    team-id (->uuid (:id owner)))
+          (reset! (:received owner-ws) [])
+          (publish! 2)
+          (t/is (not (ws-wait-for! (:received owner-ws)
+                                   #(= 2 (:event-id %))
+                                   1500))
+                "team events stop after current membership is revoked")
+          (t/is (ws-wait-until! #(nil? (::ws-server/team-subscription @state))
+                                5000)
+                "revoked team subscription is removed"))
+        (finally
+          (ws-close! owner-ws))))))
+
+(t/deftest websocket-idle-and-absolute-expiry-stop-file-delivery
+  (let [client   (http-client)
+        owner    (signup! client 1 "a-ws-expiry-owner@example.com")
+        team-id  (:default-team-id owner)
+        {:keys [cookie]} owner
+        {:keys [project-id]} (create-org-project!
+                              client cookie team-id "WS Expiry Project")
+        file     (create-file! 1 (->uuid project-id) (:id owner) "ws-expiry-file")
+        msgbus   (::mbus/msgbus th/*system*)
+        publish! (fn [revn]
+                   (mbus/pub! msgbus :topic (:id file)
+                              :message {:type :file-change
+                                        :file-id (str (:id file))
+                                        :revn revn
+                                        :lagged false}))]
+    (let [owner-ws (ws-connect! cookie (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        (Thread/sleep 250)
+        (publish! 8)
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :file-change (:type %)) (= 8 (:revn %))) 5000))
+        (reset! (:received owner-ws) [])
+        (db-exec! "UPDATE http_session_v2
+                      SET modified_at = now() - interval '8 days'
+                    WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (publish! 9)
+        (t/is (not (ws-wait-for! (:received owner-ws)
+                                 #(and (= :file-change (:type %)) (= 9 (:revn %)))
+                                 1500)))
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "idle-expired sessions close their live websocket")
+        (t/is (ws-wait-until! #(nil? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "idle-expired connections release their server state")
+        (finally
+          (ws-close! owner-ws))))
+
+    ;; A new login gives the second socket a fresh session. Aging only its
+    ;; creation time exercises the absolute cap independently of idle expiry.
+    (let [next-session (login! client (:email owner) password)
+          owner-ws     (ws-connect! (:cookie next-session) (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        (Thread/sleep 250)
+        (publish! 10)
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :file-change (:type %)) (= 10 (:revn %))) 5000))
+        (reset! (:received owner-ws) [])
+        (db-exec! "UPDATE http_session_v2
+                      SET created_at = now() - interval '31 days',
+                          modified_at = now()
+                    WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (publish! 11)
+        (t/is (not (ws-wait-for! (:received owner-ws)
+                                 #(and (= :file-change (:type %)) (= 11 (:revn %)))
+                                 1500)))
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "absolute-expired sessions close their live websocket")
+        (t/is (ws-wait-until! #(nil? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "absolute-expired connections release their server state")
+        (finally
+          (ws-close! owner-ws))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Webhook dispatch boundary

@@ -40,7 +40,7 @@
 (defn- write-font-tmp
   "Write font bytes to a tempfile and return the Path. Caller is responsible for cleanup."
   [bytes suffix]
-  (let [tmp (fs/create-tempfile :prefix "penpot-test-font-" :suffix suffix)]
+  (let [tmp (th/create-tempfile :prefix "penpot-test-font-" :suffix suffix)]
     (io/write* tmp bytes)
     tmp))
 
