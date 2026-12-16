@@ -6,7 +6,11 @@
 
 (ns exporter-tests.handlers-test
   (:require
+   [app.auth :as auth]
    [app.common.uuid :as uuid]
+   [app.handlers.export :as export]
+   [app.handlers.jobs :as job-handlers]
+   [app.jobs :as jobs]
    [app.handlers :as handlers]
    [app.util.transit :as transit]
    [cljs.test :as t :include-macros true]
@@ -90,6 +94,60 @@
                        (t/is (= :authentication-required (:code body)))
                        (t/is (zero? @export-calls))
                        (done))))))))
+
+(t/deftest expired-session-cannot-create-fetch-or-cancel-export-jobs
+  (t/async done
+    (let [revoked? (atom false)
+          fetches  (atom 0)
+          effects  (atom [])
+          profile  (uuid/next)
+          job-id   (uuid/next)
+          resolver (auth/create-profile-id-resolver
+                    (fn [_]
+                      (swap! fetches inc)
+                      (p/resolved (if @revoked? uuid/zero profile))))
+          result   (fn [promise]
+                     (-> promise
+                         (p/then (fn [value] {:value value}))
+                         (p/catch (fn [error]
+                                    {:code (:code (ex-data error))}))))
+          requests (with-redefs [auth/resolve-profile-id resolver
+                                 export/conform-params identity
+                                 export/create-job! (fn [_ _]
+                                                      (swap! effects conj :create)
+                                                      (p/resolved {:job {:id job-id
+                                                                         :profile-id profile}
+                                                                   :resource {}
+                                                                   :pending (p/resolved nil)}))
+                                 jobs/lookup (constantly nil)
+                                 jobs/fetch (fn [_]
+                                              (swap! effects conj :fetch)
+                                              (p/resolved {:id job-id
+                                                           :profile-id profile}))
+                                 jobs/cancel! (fn [_]
+                                                (swap! effects conj :cancel)
+                                                (p/resolved nil))]
+                     (let [primed (result (auth/require-profile-id "session-token"))]
+                       (reset! revoked? true)
+                       (into [primed]
+                             (map result
+                                  [(job-handlers/create {:request/auth-token "session-token"
+                                                         :request/params {:cmd :export-shapes}})
+                                   (job-handlers/fetch {:request/auth-token "session-token"}
+                                                       job-id)
+                                   (job-handlers/cancel {:request/auth-token "session-token"}
+                                                        job-id)]))))]
+      (-> (p/all requests)
+          (p/then (fn [results]
+                    (t/is (= {:value profile} (first results)))
+                    (t/is (= (vec (repeat 3 {:code :authentication-required}))
+                             (subvec results 1)))
+                    (t/is (= 4 @fetches))
+                    (t/is (empty? @effects))
+                    (done)))
+          (p/catch (fn [error]
+                     (t/is false (str "job authorization test failed: " error))
+                     (done)))))))
 
 (t/deftest authenticated-profile-replaces-the-request-profile
   (t/async done

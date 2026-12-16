@@ -11,10 +11,7 @@
   harmless while it only picked a pub/sub topic. The job API can read and
   cancel other people's work, so its ownership comes from the session: the
   token goes to the backend's `get-profile` command, which answers with the
-  anonymous profile (`uuid/zero`) when it is not a valid session.
-
-  Results are memoized briefly, so a burst of export calls from one client is
-  one round trip rather than one per request."
+  anonymous profile (`uuid/zero`) when it is not a valid session."
   (:require
    ["undici" :as http]
    [app.common.exceptions :as ex]
@@ -24,16 +21,6 @@
    [app.common.uuid :as uuid]
    [app.config :as cf]
    [promesa.core :as p]))
-
-(def ^:private cache-ttl-ms 60000)
-
-(defn- put-in-cache
-  "Stores the resolution by session token and removes expired entries.
-  Without cleanup, long-lived exporters accumulate stale entries"
-  [cache token profile-id now]
-  (-> (into {} (remove (fn [[_ {:keys [expires-at]}]] (<= expires-at now))) cache)
-      (assoc token {:profile-id profile-id
-                    :expires-at (+ now cache-ttl-ms)})))
 
 (defn- rpc-uri
   []
@@ -66,32 +53,23 @@
                    (p/resolved nil))))))
 
 (defn create-profile-id-resolver
-  "Builds a session resolver with an injected fetch and clock."
-  [fetch-profile-id now]
-  (let [cache (atom {})]
-    (fn [token]
-      (if (nil? token)
-        (p/resolved nil)
-        (let [current-time (now)
-              {:keys [profile-id expires-at]} (get @cache token)]
-          (if (and expires-at (> expires-at current-time))
-            (p/resolved profile-id)
-            (->> (fetch-profile-id token)
-                 (p/fmap (fn [profile-id]
-                           (let [profile-id (when (and profile-id
-                                                       (not= uuid/zero profile-id))
-                                             profile-id)]
-                             (swap! cache put-in-cache token profile-id (now))
-                             profile-id))))))))))
+  "Builds a session resolver that checks the backend on every request."
+  [fetch-profile-id]
+  (fn [token]
+    (if (nil? token)
+      (p/resolved nil)
+      (->> (fetch-profile-id token)
+           (p/fmap (fn [profile-id]
+                     (when (and profile-id (not= uuid/zero profile-id))
+                       profile-id)))))))
 
-(defonce ^:private resolve-profile-id*
-  (create-profile-id-resolver fetch-profile-id #(js/Date.now)))
+(def ^:private resolve-profile-id*
+  (create-profile-id-resolver fetch-profile-id))
 
 (defn resolve-profile-id
   "Promise of the authenticated profile id, or nil for an anonymous or absent
-  session. A resolved identity can remain cached for up to 60 seconds after
-  backend session expiry or revocation; downstream backend calls still
-  authorize the session token independently."
+  session. Each call checks the backend so a revoked or expired session cannot
+  reuse a previously resolved profile identity."
   [token]
   (resolve-profile-id* token))
 
