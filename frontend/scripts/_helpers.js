@@ -1,6 +1,7 @@
 import proc from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import ph from "node:path";
 import os from "node:os";
 import url from "node:url";
@@ -209,6 +210,61 @@ export async function watch(baseDir, predicate, callback) {
 export async function ensureDirectories() {
   await fs.mkdir("./resources/public/js/worker/", { recursive: true });
   await fs.mkdir("./resources/public/css/", { recursive: true });
+}
+
+// Stylesheet hrefs in a mustache template (`href="css/<file>.css`), without
+// the query string. `debugOnly` is true when the link sits inside an
+// `{{#isDebug}}` section. These are the files a served page needs on disk.
+export function linkedStylesheets(template) {
+  const result = [];
+  let depth = 0;
+  for (const line of template.split("\n")) {
+    if (line.includes("{{#isDebug}}")) {
+      depth += 1;
+    }
+    const match = line.match(/href="(?:\\.\/)?css\/([a-z0-9._-]+\.css)/);
+    if (match) result.push({ file: match[1], debugOnly: depth > 0 });
+    if (line.includes("{{/isDebug}}")) {
+      depth -= 1;
+    }
+  }
+  return result;
+}
+
+// Return the stylesheets linked by `template` that are not on disk under
+// `resources/public/css/`. `debug.css` is only required in debug builds,
+// matching the `{{#isDebug}}` guard in the template. `exists`, `isDebug` and
+// `cssDir` are injectable for tests.
+export function verifyDistributionCss(
+  template,
+  {
+    isDebug = IS_DEBUG,
+    cssDir = "resources/public/css/",
+    exists = (file) => fsSync.existsSync(ph.join(cssDir, file)),
+  } = {},
+) {
+  return linkedStylesheets(template)
+    .filter((link) => !link.debugOnly || isDebug)
+    .map((link) => link.file)
+    .filter((file) => !exists(file));
+}
+
+// Fail the asset build when index.html would link a stylesheet that the
+// build did not produce. `main.css`/`debug.css` come from `compileStyles()`;
+// `ui.css` comes from the shared UI package build and is copied on opposite
+// order in a fresh checkout, so a missing file used to ship as a 404.
+export async function ensureDistributionCss() {
+  const template = await fs.readFile("resources/templates/index.mustache", {
+    encoding: "utf8",
+  });
+  const missing = verifyDistributionCss(template);
+  if (missing.length > 0) {
+    throw new Error(
+      "missing distribution stylesheets: " +
+        missing.join(", ") +
+        " (run `pnpm install` and build @penpot/ui)",
+    );
+  }
 }
 
 async function readManifestFile(resource) {
