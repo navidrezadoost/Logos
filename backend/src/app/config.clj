@@ -36,6 +36,7 @@
   {:database-uri "postgresql://postgres/penpot"
    :database-username "penpot"
    :database-password "penpot"
+   :database-migrations-enabled true
 
    :default-blob-version 4
 
@@ -194,6 +195,7 @@
     [:database-uri {:optional true} ::sm/uri]
     [:database-username {:optional true} [:maybe :string]]
     [:database-readonly {:optional true} ::sm/boolean]
+    [:database-migrations-enabled {:optional true} ::sm/boolean]
     [:database-min-pool-size {:optional true} ::sm/int]
     [:database-max-pool-size {:optional true} ::sm/int]
 
