@@ -16,6 +16,7 @@ import mustache from "mustache";
 import pLimit from "p-limit";
 import ppt from "pretty-time";
 import wpool from "workerpool";
+import { JSDOM } from "jsdom";
 
 import { buildFontsPreviewSprite } from "./build-fonts-preview.js";
 
@@ -212,56 +213,105 @@ export async function ensureDirectories() {
   await fs.mkdir("./resources/public/css/", { recursive: true });
 }
 
-// Stylesheet hrefs in a mustache template (`href="css/<file>.css`), without
-// the query string. `debugOnly` is true when the link sits inside an
-// `{{#isDebug}}` section. These are the files a served page needs on disk.
-export function linkedStylesheets(template) {
-  const result = [];
-  let depth = 0;
-  for (const line of template.split("\n")) {
-    if (line.includes("{{#isDebug}}")) {
-      depth += 1;
+// Stylesheet hrefs in a rendered HTML document. Parses the document with a
+// real HTML parser (jsdom) instead of scanning template lines, so the check
+// sees exactly the links a browser would see in the generated page, in both
+// development and production builds. Returns the href as written, without a
+// fragment or query string, so "css/ui.css?version=x" resolves to
+// "css/ui.css".
+export function linkedStylesheets(html) {
+  const document = new JSDOM(html).window.document;
+  const links = document.querySelectorAll('link[rel~="stylesheet"][href]');
+  return [...links].map((link) => {
+    const raw = link.getAttribute("href");
+    const pathname = raw.split(/[?#]/, 1)[0];
+    const normalized = pathname.replace(/^\.\//, "").replace(/^\/+/, "");
+    // A path with "." or ".." segments can point outside the directory its
+    // prefix names; it is not a generated stylesheet under css/.
+    const isPlain = pathname.split("/").every((s) => s !== "." && s !== "..");
+    return {
+      href: raw,
+      file: isPlain ? ph.posix.normalize(normalized) : normalized,
+      isPlain,
+    };
+  });
+}
+
+// Whether a link resolves to one of the generated stylesheets under
+// `resources/public/css/`. Only those files are this build's own output; a
+// stylesheet hosted elsewhere is outside the distribution contract and is
+// skipped by `verifyDistributionCss`.
+function isLocalStylesheet(link) {
+  return link.isPlain && link.file.startsWith("css/");
+}
+
+// A stylesheet must be a readable, non-empty regular file under `baseDir`.
+// A missing file, a directory named like a stylesheet, an unreadable file or
+// an empty placeholder are all failures; they would all serve a 404, a wrong
+// content type or an empty stylesheet. Returns a reason string or null.
+export function checkStylesheetFile(file, baseDir) {
+  const path = ph.join(baseDir, file);
+  let stat;
+  try {
+    stat = fsSync.statSync(path);
+  } catch (cause) {
+    return cause.code === "ENOENT" ? "missing" : `unreadable (${cause.code})`;
+  }
+  if (!stat.isFile()) {
+    return stat.isDirectory() ? "directory" : "not a regular file";
+  }
+  if (stat.size === 0) {
+    return "empty";
+  }
+  try {
+    fsSync.accessSync(path, fsSync.constants.R_OK);
+  } catch {
+    return "unreadable";
+  }
+  return null;
+}
+
+// Check every stylesheet linked by the generated HTML. Stylesheets linked
+// from the page are required in every build; nothing is inferred from the
+// template. `baseDir` and `check` are injectable for tests. `file` is
+// relative to `baseDir` (for example `css/ui.css`).
+export function verifyDistributionCss(
+  html,
+  { baseDir = "resources/public/", check = checkStylesheetFile } = {},
+) {
+  const problems = [];
+  for (const link of linkedStylesheets(html)) {
+    if (!isLocalStylesheet(link)) {
+      continue;
     }
-    const match = line.match(/href="(?:\\.\/)?css\/([a-z0-9._-]+\.css)/);
-    if (match) result.push({ file: match[1], debugOnly: depth > 0 });
-    if (line.includes("{{/isDebug}}")) {
-      depth -= 1;
+    const relative = link.file;
+    const reason = check(relative, baseDir);
+    if (reason !== null) {
+      problems.push({
+        file: relative.slice("css/".length),
+        reason,
+      });
     }
   }
-  return result;
+  return problems;
 }
 
-// Return the stylesheets linked by `template` that are not on disk under
-// `resources/public/css/`. `debug.css` is only required in debug builds,
-// matching the `{{#isDebug}}` guard in the template. `exists`, `isDebug` and
-// `cssDir` are injectable for tests.
-export function verifyDistributionCss(
-  template,
-  {
-    isDebug = IS_DEBUG,
-    cssDir = "resources/public/css/",
-    exists = (file) => fsSync.existsSync(ph.join(cssDir, file)),
-  } = {},
-) {
-  return linkedStylesheets(template)
-    .filter((link) => !link.debugOnly || isDebug)
-    .map((link) => link.file)
-    .filter((file) => !exists(file));
-}
-
-// Fail the asset build when index.html would link a stylesheet that the
-// build did not produce. `main.css`/`debug.css` come from `compileStyles()`;
-// `ui.css` comes from the shared UI package build and is copied on opposite
-// order in a fresh checkout, so a missing file used to ship as a 404.
+// Fail the asset build when index.html links a stylesheet that is missing,
+// not a regular non-empty readable file, or otherwise would not be served.
+// `main.css`/`debug.css` come from `compileStyles()`; `ui.css` comes from the
+// shared UI package build and is copied on opposite order in a fresh
+// checkout, so a missing file used to ship as a 404. Validation runs on the
+// generated HTML so development and production builds each check exactly the
+// stylesheets their index.html links.
 export async function ensureDistributionCss() {
-  const template = await fs.readFile("resources/templates/index.mustache", {
+  const html = await fs.readFile("resources/public/index.html", {
     encoding: "utf8",
   });
-  const missing = verifyDistributionCss(template);
-  if (missing.length > 0) {
+  const problems = verifyDistributionCss(html);
+  if (problems.length > 0) {
     throw new Error(
-      "missing distribution stylesheets: " +
-        missing.join(", ") +
+      "invalid distribution stylesheets: " +
+        problems.map((p) => `${p.file} (${p.reason})`).join(", ") +
         " (run `pnpm install` and build @penpot/ui)",
     );
   }
