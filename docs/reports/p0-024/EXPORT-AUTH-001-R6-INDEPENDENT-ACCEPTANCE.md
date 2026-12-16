@@ -107,9 +107,37 @@ All requests through the proxy (`http://127.0.0.1:3575`), client header
 | Authorised sync PNG, browser renderer | 200; artifact 505 B, `image/png`; owner GET 200; no session 401; Beta 404 |
 | Authorised async job | 200 `queued`; owner fetch 200 `running`; Beta fetch and cancel 404; owner fetch after cancel 200 `cancelled` |
 
-The check set matches R4. The negative-job and share-link checks from R4
-were not repeated; their code paths (`handlers.cljs`) are unchanged between
-`46e2e463` and `1031dc74`.
+The check set matches R4. Two R4 checks were added after the first pass:
+negative requests leave no job keys, and share links behave as in R4. Both
+are recorded in the subsections below.
+
+### Negative requests
+
+`valkey-negative-head.mjs` (six requests: legacy export and job create with
+no session or an invalid session, job create with a forged `profile-id`,
+job fetch with no session):
+
+| Check | Result |
+| --- | --- |
+| Statuses | 401, 401, 401, 401, 401, 401 |
+| Job keys `penpot.exporter.*` before / after | 8 / 8, identical sorted list |
+| `penpot.notification.*` list lengths before / after | unchanged (0 lists present) |
+
+Evidence: `evidence/r6-valkey-negative-head.txt`.
+
+### Share links
+
+`wasm-share-head.mjs`, fresh share link on the R6 file
+(`evidence/wasm-share-head-summary.json`):
+
+| Check | Result |
+| --- | --- |
+| Anonymous legacy export with `share-id` | 401 `:authentication-required` |
+| Anonymous job create with `share-id` | 401 `:authentication-required` |
+| Authenticated Beta (not owner) export with `share-id` | 200 PNG |
+| Authenticated Alpha (owner) export with `share-id` | 200 PNG |
+| `is-wasm true` sync export (same script) | 200 PNG |
+| `is-wasm true` job | create 200; fetch after 4 s 200 `state=ended` |
 
 ### CR-E01 - revoked or expired session
 
@@ -125,6 +153,9 @@ Ran the R4 scripts against the current bundle (`evidence/r6-revoke.jsonl`,
 
 The 60 s window is closed. The first exporter call after revocation is
 rejected; no job is created, read or cancelled, and no worker is allocated.
+The bundle serves the no-cache resolver: `create_profile_id_resolver` in
+`exporter/target/app.js` is a plain call-through with no cache atom, and the
+two `penpot-exporter/` header sites (auth and wasm RPC) are present.
 
 ## WASM renderer
 
@@ -156,6 +187,5 @@ Proxy header trace (`logs/proxy-headers.log`, 12:59:12 UTC): `get-page` and
   source unchanged since the existing build).
 - Single profile pair, single file with one rectangle, single proxy; not a
   capacity test.
-- Negative-job and share-link checks from R4 not repeated; code unchanged.
 - No change to exporter auth source in R6; the report records the tested
   state only.
