@@ -13,6 +13,7 @@
    [app.jobs.scheduler :as scheduler]
    [app.wasm.pool :as pool]
    [cljs.test :as t :include-macros true]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 (defn- pin-capacity!
@@ -60,7 +61,7 @@
               (p/all [p1 p2])
               (t/is (= [:one :two] @started))
               (restore!)
-              (done))))))))
+              (h/finish! done))))))))
 
 (t/deftest a-browser-job-is-not-held-back-by-the-worker-pool
   (t/testing "the headless cap applies to headless jobs only"
@@ -78,4 +79,4 @@
               (open)
               (p/all [p1 p2])
               (restore!)
-              (done))))))))
+              (h/finish! done))))))))

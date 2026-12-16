@@ -7,7 +7,8 @@
 (ns exporter-tests.http-test
   (:require
    [app.http :as http]
-   [cljs.test :refer [async deftest is]]))
+   [cljs.test :refer [async deftest is]]
+   [exporter-tests.helpers :as h]))
 
 (deftest listens-on-the-configured-host
   (async done
@@ -17,4 +18,4 @@
                (.once "listening"
                       (fn []
                         (is (= "127.0.0.1" (.-address (.address server))))
-                        (.close server (fn [] (done)))))))))
+                        (.close server (fn [] (h/finish! done)))))))))

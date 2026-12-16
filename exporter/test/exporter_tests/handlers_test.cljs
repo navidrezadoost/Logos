@@ -14,6 +14,7 @@
    [app.handlers :as handlers]
    [app.util.transit :as transit]
    [cljs.test :as t :include-macros true]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 (defn- request
@@ -68,10 +69,10 @@
                     ;; export! owns preparation, job creation, publication,
                     ;; scheduling and renderer-worker acquisition.
                     (t/is (empty? @export-calls))
-                    (done)))
+                    (h/finish! done)))
           (p/catch (fn [error]
                      (t/is false (str "handler test failed: " error))
-                     (done)))))))
+                     (h/finish! done)))))))
 
 (t/deftest authentication-precedes-legacy-parameter-validation
   (t/async done
@@ -86,14 +87,14 @@
       (-> (handler exchange)
           (p/then (fn [response]
                     (t/is false (str "Expected authentication rejection: " response))
-                    (done)))
+                    (h/finish! done)))
           (p/catch (fn [error]
                      (let [response (handlers/on-error error exchange)
                            body     (transit/decode (:response/body response))]
                        (t/is (= 401 (:response/status response)))
                        (t/is (= :authentication-required (:code body)))
                        (t/is (zero? @export-calls))
-                       (done))))))))
+                       (h/finish! done))))))))
 
 (t/deftest expired-session-cannot-create-fetch-or-cancel-export-jobs
   (t/async done
@@ -144,10 +145,100 @@
                              (subvec results 1)))
                     (t/is (= 4 @fetches))
                     (t/is (empty? @effects))
-                    (done)))
+                    (h/finish! done)))
           (p/catch (fn [error]
                      (t/is false (str "job authorization test failed: " error))
-                     (done)))))))
+                     (h/finish! done)))))))
+
+(t/deftest expired-session-holds-while-the-backend-check-is-in-flight
+  (t/testing "a request admitted while the session was valid is refused when the
+  backend check finishes after the session expired"
+    (t/async done
+      (let [effects    (atom [])
+            profile    (uuid/next)
+            job-id     (uuid/next)
+            started    (atom 0)
+            answered   (atom 0)
+            ;; Every backend check is held open, then answered with the
+            ;; session state the test chooses at that moment.
+            pending    (atom [])
+            enqueue    (fn [_token]
+                         (swap! started inc)
+                         (let [resolve* (volatile! nil)
+                               promise  (p/create (fn [resolve _]
+                                                    (vreset! resolve* resolve)))]
+                           (swap! pending conj resolve*)
+                           promise))
+            answer     (fn [profile-id]
+                         (doseq [resolve* @pending]
+                           (@resolve* profile-id))
+                         (swap! answered + (count @pending))
+                         (reset! pending []))
+            result     (fn [promise]
+                         (-> promise
+                             (p/then (fn [value] {:value value}))
+                             (p/catch (fn [error]
+                                        {:code (:code (ex-data error))}))))
+            jobs-calls (atom [])
+            calls      (with-redefs
+                         [auth/resolve-profile-id (fn [token]
+                                                    (p/fmap (fn [_] nil) (enqueue token)))
+                          export/conform-params   identity
+                          export/create-job!      (fn [_ _]
+                                                    (swap! effects conj :create)
+                                                    (swap! jobs-calls conj :create)
+                                                    (p/resolved
+                                                     {:job {:id job-id
+                                                            :profile-id profile}
+                                                      :resource {}
+                                                      :pending (p/resolved nil)}))
+                          jobs/lookup             (fn [_]
+                                                    (swap! jobs-calls conj :lookup)
+                                                    nil)
+                          jobs/fetch              (fn [_]
+                                                    (swap! effects conj :fetch)
+                                                    (swap! jobs-calls conj :fetch)
+                                                    (p/resolved
+                                                     {:id job-id
+                                                      :profile-id profile}))
+                          jobs/cancel!            (fn [_]
+                                                    (swap! effects conj :cancel)
+                                                    (swap! jobs-calls conj :cancel)
+                                                    (p/resolved nil))]
+                         (let [requests [(result (job-handlers/create
+                                                  {:request/auth-token "session-token"
+                                                   :request/params {:cmd :export-shapes}}))
+                                         (result (job-handlers/fetch
+                                                  {:request/auth-token "session-token"}
+                                                  job-id))
+                                         (result (job-handlers/cancel
+                                                  {:request/auth-token "session-token"}
+                                                  job-id))]]
+                           ;; The three handlers reach the backend check on the
+                           ;; next turn, one check each. The expired session
+                           ;; then answers every check still waiting.
+                           (.queueMicrotask
+                            js/globalThis
+                            (fn []
+                              (t/is (= 3 @started))
+                              (t/is (= 3 (count @pending)))
+                              (answer uuid/zero)
+                              (t/is (= 3 @answered))))
+                           ;; The mocks are no longer installed here. The
+                           ;; handlers captured their variable references, so a
+                           ;; job effect that ran after the check would still
+                           ;; show up in `effects` and `jobs-calls`.
+                           requests))]
+        (-> (p/all calls)
+            (p/then (fn [results]
+                      (t/is (= (vec (repeat 3 {:code :authentication-required}))
+                               results))
+                      (t/is (empty? @effects))
+                      (t/is (empty? @jobs-calls))
+                      (h/finish! done)))
+            (p/catch (fn [error]
+                       (t/is false (str "job authorization test failed: " error))
+                       (h/finish! done))))))))
 
 (t/deftest authenticated-profile-replaces-the-request-profile
   (t/async done
@@ -176,10 +267,10 @@
                       (t/is (= (-> exchange :request/params :exports first :share-id)
                                (-> params :exports first :share-id)))
                       (t/is (= result (:response/body response)))
-                      (done))))
+                      (h/finish! done))))
           (p/catch (fn [error]
                      (t/is false (str "handler test failed: " error))
-                     (done)))))))
+                     (h/finish! done)))))))
 
 (t/deftest authenticated-non-waiting-export-returns-a-handle
   (t/async done
@@ -195,7 +286,7 @@
       (-> (handler exchange)
           (p/then (fn [response]
                     (t/is (= (dissoc resource :path) (:response/body response)))
-                    (done)))
+                    (h/finish! done)))
           (p/catch (fn [error]
                      (t/is false (str "handler test failed: " error))
-                     (done)))))))
+                     (h/finish! done)))))))

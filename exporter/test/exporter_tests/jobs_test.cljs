@@ -12,6 +12,7 @@
    [app.config :as cf]
    [app.jobs :as jobs]
    [cljs.test :as t :include-macros true]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 (defn- create!
@@ -38,7 +39,7 @@
           (t/is (= "boom" (:error current)))
           (t/is (not= 7 (:done current))))
         (jobs/release! (:id job))
-        (done)))))
+        (h/finish! done)))))
 
 (t/deftest first-terminal-state-wins
   (t/testing "a failure arriving after a cancellation leaves the job cancelled"
@@ -51,7 +52,7 @@
           (t/is (= "cancelled" (:state current)))
           (t/is (nil? (:error current))))
         (jobs/release! (:id job))
-        (done)))))
+        (h/finish! done)))))
 
 (t/deftest cancel-is-recorded-before-the-callbacks-run
   (t/testing "a queued job dropped by its own cancel callback still ends cancelled"
@@ -69,7 +70,7 @@
                 _   (jobs/cancel! (:id job))]
           (t/is (= "cancelled" @seen))
           (t/is (nil? (jobs/lookup (:id job))))
-          (done))))))
+          (h/finish! done))))))
 
 (t/deftest writes-stop-once-the-job-is-released
   (t/testing "a late write for a job the scheduler already settled is dropped"
@@ -84,7 +85,7 @@
               _   (jobs/progress! job 3)]
         (t/is (= "ended" (:state ended)))
         (t/is (nil? (jobs/lookup (:id job))))
-        (done)))))
+        (h/finish! done)))))
 
 (t/deftest boot-sweep-leaves-sibling-jobs-alone
   (let [abandoned? #'jobs/abandoned?]
@@ -104,4 +105,4 @@
           (t/is (= "cancelled" (:state current)))
           (t/is (true? (:interrupted current))))
         (jobs/release! (:id job)))
-      (done))))
+      (h/finish! done))))
