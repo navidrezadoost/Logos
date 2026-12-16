@@ -143,6 +143,13 @@
                 :review-id review-id
                 :email email}))
 
+(defn- request-changes!
+  [profile review-id reason]
+  (th/command! {::th/type :request-logos-branch-review-changes
+                ::rpc/profile-id (:id profile)
+                :review-id review-id
+                :reason reason}))
+
 (defn- approve!
   [profile review-id generation]
   (th/command! {::th/type :approve-logos-branch-review
@@ -174,6 +181,44 @@
 (defn- main-revn
   [file-id]
   (:revn (exec-one! "SELECT revn FROM file WHERE id = ?" file-id)))
+
+(defn- main-file-snapshot
+  [file-id]
+  (exec-one! "SELECT f.revn, f.modified_at, md5(fd.data) AS hash
+                FROM file AS f
+                JOIN file_data AS fd ON (fd.file_id = f.id AND fd.id = f.id)
+               WHERE f.id = ?" file-id))
+
+(defn- terminal-witness
+  [review-id file-id page-id]
+  (let [review (review-row review-id)
+        ledger (exec-one! "SELECT * FROM logos_branch_merge WHERE id = ?"
+                          (:merged-merge-id review))]
+    {:review review
+     :events (exec! "SELECT * FROM logos_branch_review_event
+                      WHERE review_id = ? ORDER BY created_at ASC, id ASC"
+                    review-id)
+     :ledger ledger
+     :main (main-file-snapshot file-id)
+     :page-name (page-name file-id page-id)
+     :checkpoint (exec-one! "SELECT id, file_id, revn, md5(data) AS hash
+                               FROM file_change WHERE id = ?"
+                            (:checkpoint-snapshot-id ledger))}))
+
+(defn- wait-for-blocked-review-calls
+  [expected]
+  (loop [attempt 0]
+    (let [blocked-count
+          (:n (exec-one! "SELECT count(*) AS n FROM pg_stat_activity
+                           WHERE datname = current_database()
+                             AND wait_event_type = 'Lock'
+                             AND cardinality(pg_blocking_pids(pid)) > 0
+                             AND query ILIKE '%logos_branch_review%'"))]
+      (cond
+        (>= blocked-count expected) blocked-count
+        (< attempt 100) (do (Thread/sleep 100)
+                            (recur (inc attempt)))
+        :else blocked-count))))
 
 (defn- fixture
   "An Organization Project with a protected Main, one branch, the requester
@@ -485,6 +530,7 @@
         review  (approved-review! fx)
         first*  (execute-merge! owner (:id review) (:generation review))
         revn    (main-revn (:id file))
+        before  (terminal-witness (:id review) (:id file) page-id)
         second* (execute-merge! owner (:id review) (:generation review))]
     (t/is (= "ok" (get-in first* [:result :status])))
     (t/is (= "already-merged" (get-in second* [:result :status])) (pr-str second*))
@@ -492,8 +538,158 @@
     (t/is (= 1 (count (ledger-rows))))
     (t/is (= (:merged-merge-id (review-row (:id review)))
              (get-in second* [:result :merge-id])))
+    (t/is (= before (terminal-witness (:id review) (:id file) page-id))
+          "completed-merge replay does not alter its durable witnesses")
     (t/is (= ["created" "reviewer-assigned" "approved" "merged"]
              (event-types (:id review))))))
+
+(defn- assert-merged-review-transition-rejected
+  [transition]
+  (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
+        replacement (th/create-profile* 3 {:is-active true})
+        page-id     (default-page-id (:id file))
+        _           (rename-page! owner (:branch-file-id branch)
+                                  page-id "terminal-state")
+        review      (approved-review! fx)
+        merge-out   (execute-merge! owner (:id review) (:generation review))]
+    (grant-project! (:id project) (:id replacement) "project-owner")
+    (t/is (= "ok" (get-in merge-out [:result :status])) (pr-str merge-out))
+    (let [before (terminal-witness (:id review) (:id file) page-id)
+          out    (case transition
+                   :assign (assign-reviewer! owner (:id review)
+                                             (:email replacement))
+                   :request-changes (request-changes! reviewer (:id review)
+                                                      "reopen after merge")
+                   :resubmit (th/command! {::th/type :resubmit-logos-branch-review
+                                           ::rpc/profile-id (:id owner)
+                                           :review-id (:id review)})
+                   :cancel (th/command! {::th/type :cancel-logos-branch-review
+                                         ::rpc/profile-id (:id owner)
+                                         :review-id (:id review)}))]
+      (t/is (th/ex-of-code? (:error out) :review-merged) (pr-str out))
+      (t/is (= before (terminal-witness (:id review) (:id file) page-id))
+            "a rejected transition preserves review, events, ledger, Main, and checkpoint"))))
+
+(t/deftest completed-merge-review-cannot-be-reassigned
+  (assert-merged-review-transition-rejected :assign))
+
+(t/deftest completed-merge-review-cannot-request-changes
+  (assert-merged-review-transition-rejected :request-changes))
+
+(t/deftest completed-merge-review-cannot-be-resubmitted
+  (assert-merged-review-transition-rejected :resubmit))
+
+(t/deftest completed-merge-review-cannot-be-cancelled
+  (assert-merged-review-transition-rejected :cancel))
+
+(t/deftest completed-merge-allows-a-new-review-generation
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "first")
+        first-review (approved-review! fx)
+        merge-out    (execute-merge! owner (:id first-review)
+                                     (:generation first-review))]
+    (t/is (= "ok" (get-in merge-out [:result :status])) (pr-str merge-out))
+    (rename-page! owner (:branch-file-id branch) page-id "second")
+    (let [next-review (:result (create-review! owner (:id branch) (:id file)))]
+      (t/is (not= (:id first-review) (:id next-review)))
+      (t/is (= 2 (:generation next-review)))
+      (t/is (= "open" (:status next-review)))
+      (t/is (= "merged" (:status (review-row (:id first-review)))))
+      (t/is (= ["created"] (event-types (:id next-review)))))))
+
+(t/deftest concurrent-merge-and-cancel-preserve-terminal-state
+  (let [{:keys [owner file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "concurrent")
+        review  (approved-review! fx)
+        before-revn (main-revn (:id file))
+        holder  (db/open th/*pool*)]
+    (try
+      (db/exec-one! holder ["BEGIN"])
+      (db/exec-one! holder ["SET LOCAL idle_in_transaction_session_timeout = 0"])
+      (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                             WHERE id = ? FOR UPDATE" (:id review)])
+      (let [start  (java.util.concurrent.CountDownLatch. 1)
+            merge* (future (.await start)
+                           (execute-merge! owner (:id review) (:generation review)))
+            cancel* (future (.await start)
+                            (th/command! {::th/type :cancel-logos-branch-review
+                                          ::rpc/profile-id (:id owner)
+                                          :review-id (:id review)}))]
+        (.countDown start)
+        (t/is (= 2 (wait-for-blocked-review-calls 2)))
+        (db/exec-one! holder ["COMMIT"])
+        (let [merged (deref merge* 20000 ::timeout)
+              cancelled (deref cancel* 20000 ::timeout)
+              row (review-row (:id review))]
+          (t/is (not= ::timeout merged))
+          (t/is (not= ::timeout cancelled))
+          (if (= "merged" (:status row))
+            (do
+              (t/is (= "ok" (get-in merged [:result :status])) (pr-str merged))
+              (t/is (th/ex-of-code? (:error cancelled) :review-merged))
+              (t/is (= 1 (count (ledger-rows))))
+              (t/is (= (inc before-revn) (main-revn (:id file))))
+              (t/is (= "merged" (last (event-types (:id review)))))
+              (t/is (some? (:merged-merge-id row))))
+            (do
+              (t/is (= "cancelled" (:status row)))
+              (t/is (th/ex-of-code? (:error merged) :review-not-approved))
+              (t/is (nil? (:error cancelled)))
+              (t/is (empty? (ledger-rows)))
+              (t/is (= before-revn (main-revn (:id file))))
+              (t/is (= "cancelled" (last (event-types (:id review)))))))))
+      (finally
+        (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+        (.close holder)))))
+
+(t/deftest concurrent-merge-and-resubmit-preserve-terminal-state
+  (let [{:keys [owner file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _       (rename-page! owner (:branch-file-id branch) page-id "concurrent")
+        review  (approved-review! fx)
+        before-revn (main-revn (:id file))
+        holder  (db/open th/*pool*)]
+    (try
+      (db/exec-one! holder ["BEGIN"])
+      (db/exec-one! holder ["SET LOCAL idle_in_transaction_session_timeout = 0"])
+      (db/exec-one! holder ["SELECT id FROM logos_branch_review
+                             WHERE id = ? FOR UPDATE" (:id review)])
+      (let [start  (java.util.concurrent.CountDownLatch. 1)
+            merge* (future (.await start)
+                           (execute-merge! owner (:id review) (:generation review)))
+            resubmit* (future (.await start)
+                              (th/command! {::th/type :resubmit-logos-branch-review
+                                            ::rpc/profile-id (:id owner)
+                                            :review-id (:id review)}))]
+        (.countDown start)
+        (t/is (= 2 (wait-for-blocked-review-calls 2)))
+        (db/exec-one! holder ["COMMIT"])
+        (let [merged (deref merge* 20000 ::timeout)
+              resubmitted (deref resubmit* 20000 ::timeout)
+              row (review-row (:id review))]
+          (t/is (not= ::timeout merged))
+          (t/is (not= ::timeout resubmitted))
+          (if (= "merged" (:status row))
+            (do
+              (t/is (= "ok" (get-in merged [:result :status])) (pr-str merged))
+              (t/is (th/ex-of-code? (:error resubmitted) :review-merged))
+              (t/is (= 1 (count (ledger-rows))))
+              (t/is (= (inc before-revn) (main-revn (:id file))))
+              (t/is (= "merged" (last (event-types (:id review)))))
+              (t/is (some? (:merged-merge-id row))))
+            (do
+              (t/is (= "open" (:status row)))
+              (t/is (= 2 (:generation row)))
+              (t/is (th/ex-of-code? (:error merged) :review-generation-stale))
+              (t/is (nil? (:error resubmitted)))
+              (t/is (empty? (ledger-rows)))
+              (t/is (= before-revn (main-revn (:id file))))
+              (t/is (= "resubmitted" (last (event-types (:id review)))))))))
+      (finally
+        (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+        (.close holder)))))
 
 (t/deftest concurrent-executions-serialize
   (let [{:keys [owner reviewer file branch] :as fx} (fixture)
