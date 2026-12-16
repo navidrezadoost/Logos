@@ -92,7 +92,7 @@
    :ns-default build}
 
   :test
-  {:main-opts ["-m" "kaocha.runner"]
+  {:main-opts ["-m" "backend-tests.runner"]
    :jvm-opts ["-Dlog4j2.configurationFile=log4j2-devenv-repl.xml"]
    :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}}
 

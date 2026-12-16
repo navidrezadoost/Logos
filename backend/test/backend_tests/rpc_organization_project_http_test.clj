@@ -187,6 +187,7 @@
 (t/use-fixtures :once init-runtime)
 (defn- reset-isolated-database
   [next]
+  (validate-isolated-target!)
   (db/transact! th/*pool*
                 (fn [conn]
                   (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])
@@ -1318,8 +1319,17 @@
     (let [owner-ws (ws-connect! cookie (uuid/next))
           g-ws     (ws-connect! (:cookie grantee) (uuid/next))]
       (try
-        (ws-send! g-ws {:type :subscribe-file :file-id (:id file)})
         (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        (t/is (ws-wait-until!
+               #(= (:id file)
+                   (some-> (ws-connection-for-profile (:id owner))
+                           ::util-ws/state
+                           deref
+                           ::ws-server/file-subscription
+                           :file-id))
+               5000)
+              "the owner subscription is active before the grantee joins")
+        (ws-send! g-ws {:type :subscribe-file :file-id (:id file)})
         (t/is (ws-wait-for! (:received owner-ws)
                             #(and (= :join-file (:type %))
                                   (= (:id grantee) (:profile-id %)))
@@ -1431,7 +1441,7 @@
                                 5000)
                 "the revoked file subscription is cleaned up")
 
-        ;; The owner still receives the same message after the revocation.
+          ;; The owner still receives the same message after the revocation.
           (t/is (ws-wait-for! (:received owner-ws)
                               #(and (= :file-change (:type %))
                                     (= 3 (:revn %))) 5000)))

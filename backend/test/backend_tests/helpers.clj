@@ -57,6 +57,7 @@
   (:import
    java.io.PipedInputStream
    java.io.PipedOutputStream
+   java.net.URI
    [java.nio.file Files LinkOption Path SimpleFileVisitor FileVisitResult]
    [java.nio.file.attribute FileAttribute]
    java.util.UUID
@@ -198,6 +199,64 @@
   (cf/read-config :prefix "penpot-test"
                   :default (merge cf/default default)))
 
+(defn- configured-test-db-name
+  [uri]
+  (when (string? uri)
+    (some-> (re-matches #"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+/([^?#]+)(?:[?#].*)?$"
+                        (str/trim uri))
+            second)))
+
+(defn assert-test-database-authorization!
+  "Fail closed unless destructive tests explicitly name and authorize the
+  database. The live connection identity is checked separately by the caller."
+  ([actual-db actual-user actual-port]
+   (assert-test-database-authorization!
+    {:actual-db actual-db
+     :actual-user actual-user
+     :actual-port actual-port
+     :environment-uri (System/getenv "PENPOT_TEST_DATABASE_URI")
+     :configured-uri (str (:database-uri config))
+     :configured-user (:database-username config)
+     :disposable-authorized? (= "true" (System/getenv "PENPOT_TEST_DATABASE_DISPOSABLE"))}))
+  ([{:keys [actual-db actual-user actual-port environment-uri configured-uri
+            configured-user disposable-authorized?]}]
+   (let [db-name (configured-test-db-name environment-uri)
+         expected-user (or configured-user
+                           (when environment-uri (.getUserInfo (URI. environment-uri))))
+         expected-port (when environment-uri (.getPort (URI. environment-uri)))]
+     (when-not (true? disposable-authorized?)
+       (throw (ex-info "Destructive tests require explicit disposable database authorization"
+                       {:code :test-database-not-authorized})))
+     (when (or (str/blank? environment-uri) (str/blank? db-name))
+       (throw (ex-info "PENPOT_TEST_DATABASE_URI must name an explicit database"
+                       {:code :test-database-uri-required})))
+     (when-not (= environment-uri configured-uri)
+       (throw (ex-info "Configured test database differs from its explicit authorization URI"
+                       {:code :test-database-uri-mismatch})))
+     (when-not (= db-name actual-db)
+       (throw (ex-info "Connected database does not match the authorized test database"
+                       {:code :test-database-identity-mismatch
+                        :expected db-name
+                        :actual actual-db})))
+     (when (and (not (str/blank? expected-user))
+                (not= expected-user actual-user))
+       (throw (ex-info "Connected database role does not match configured test role"
+                       {:code :test-database-role-mismatch})))
+     (when (and expected-port (pos? expected-port) (not= expected-port actual-port))
+       (throw (ex-info "Connected database port does not match the authorized test URI"
+                       {:code :test-database-port-mismatch
+                        :expected expected-port
+                        :actual actual-port})))
+     true)))
+
+(defn verify-test-database-authorization!
+  [pool]
+  (let [{:keys [database username port]}
+        (db/exec-one! pool ["SELECT current_database() AS database,
+                                    current_user AS username,
+                                    inet_server_port() AS port"])]
+    (assert-test-database-authorization! database username port)))
+
 (def default-flags
   [:enable-secure-session-cookies
    :enable-email-verification
@@ -213,6 +272,10 @@
    (init-config nil next))
   ([extra-flags next]
    (let [flags (into default-flags extra-flags)]
+     (when-not (and (= "true" (System/getenv "PENPOT_TEST_DATABASE_DISPOSABLE"))
+                    (not (str/blank? (System/getenv "PENPOT_TEST_DATABASE_URI"))))
+       (throw (ex-info "Backend tests require an explicitly authorized disposable database URI"
+                       {:code :test-database-launch-not-authorized})))
      (with-redefs [app.config/flags (flags/parse flags/default flags)
                    app.config/config config
                    app.loggers.audit/submit (constantly nil)
@@ -268,6 +331,7 @@
             _      (ig/load-namespaces system)
             system (-> (ig/expand system) (ig/init))]
         (try
+          (verify-test-database-authorization! (:app.db/pool system))
           (binding [*system* system
                     *pool*   (:app.db/pool system)]
             (next))
@@ -279,6 +343,7 @@
 
 (defn database-reset
   [next]
+  (verify-test-database-authorization! *pool*)
   (let [sql (str "SELECT table_name "
                  "  FROM information_schema.tables "
                  " WHERE table_schema = 'public' "

@@ -440,6 +440,7 @@
                   fx/env-var               (fn [k]
                                              (case k
                                                "PENPOT_TEST_DATABASE_URI" "postgresql://127.0.0.1:5544/penpot_p018b1_qa1"
+                                               "PENPOT_TEST_DATABASE_DISPOSABLE" "true"
                                                "PENPOT_QA_ALLOW_DESTRUCTIVE_RESET" "true"
                                                nil))
                   app.db/exec!             (fn [& _] (reset! truncated? true))
