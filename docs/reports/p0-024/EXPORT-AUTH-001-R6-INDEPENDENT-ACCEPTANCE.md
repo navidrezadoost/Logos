@@ -1,6 +1,8 @@
-# EXPORT-AUTH-001-R6 Independent Executable Acceptance
+# EXPORT-AUTH-001-R6 Implementation Validation
 
-Status: acceptance complete; **ACCEPTED** for D1, D2 and D3 of the R4 report.
+Status: implementation validation complete; D1, D2 and D3 of the R4 report
+closed in the implementation. This is the implementer's own validation run,
+not an independent review.
 Tested commit: `1031dc74` (`deepseek_develop`). Unpushed; branch head after
 the merge `10dc4d12` of `origin/development` (`c9187f2b`, PR #126) into
 `deepseek_develop`. No GapGPT-owned file was changed.
@@ -8,12 +10,12 @@ the merge `10dc4d12` of `origin/development` (`c9187f2b`, PR #126) into
 R4 report: `EXPORT-AUTH-001-R4-INDEPENDENT-ACCEPTANCE.md`, tested commit
 `46e2e463`.
 
-## Verdict
+## Implementation Validation Result
 
-The R4 report raised four items. R6 re-runs the same acceptance procedure
-against the current branch head. Three items are closed:
+The R4 report raised four items. R6 re-runs the same checks against the
+current branch head. Three items are closed in the implementation:
 
-1. **D1 - the exporter suite passes.** `Ran 34 tests containing 116
+1. **D1 - the exporter suite passes.** `Ran 35 tests containing 119
    assertions. 0 failures, 0 errors.` exit 0. No unhandled rejection. Both
    former TTL tests now check the resolver, and the resolver no longer caches
    (see D3), so the tests assert re-checks on every request.
@@ -64,14 +66,13 @@ scripts in `~/.local/state/deepseek-export-auth-r4/run`. R6 files carry the
 ## Exporter suite
 
 ```
-Ran 34 tests containing 116 assertions.
+Ran 35 tests containing 119 assertions.
 0 failures, 0 errors.
 ```
 
-Per namespace: export-artifact 5/27, auth 6/12, handlers 6/36, export-shapes
+Per namespace: export-artifact 5/27, auth 6/12, handlers 7/39, export-shapes
 1/2, http 1/1, jobs 6/17, renderer-svg 2/4, scheduler 2/5, shell 3/5,
-wasm-pool 2/7. Sum equals the run total. Each namespace was also run alone
-with `--focus`, all exit 0 (`/tmp/r6-ns-*.log`, `/tmp/r6-suite-final3.log`).
+wasm-pool 2/7. Sum equals the run total.
 
 What changed since R4:
 
@@ -92,11 +93,35 @@ What changed since R4:
   `revoked-session-is-rejected-on-the-next-request`, which assert that each
   call asks the backend again.
 
-## Runtime acceptance
+### CR-E03 - async mock lifetime
+
+The two expired-session job tests in `handlers_test.cljs` used `with-redefs`
+around handlers that start their work asynchronously. `with-redefs` restores
+the original vars when its body returns, before the continuations run, so
+the `effects` atom could not see a job operation. The tests now use
+`h/pinned` (`exporter/test/exporter_tests/helpers.cljs`), which keeps the
+mocks installed until the handler promises settle. The new test
+`job-mocks-record-operations-that-run-after-the-check` pins the same mocks
+with a valid session and asserts the recorded operations
+(`{:create 1 :cancel 1 :fetch 3}` and `{:create 1 :lookup 1 :cancel 1 :fetch 3}`),
+so the `empty?` assertions fail when an unexpected job operation runs.
+
+### CR-E04 - negative controls
+
+`exporter-tests.negative-control-test` holds three tests that fail on purpose.
+The runner keeps this namespace out of the default run and accepts it only
+through `--focus`. `node scripts/test-negative-controls.js`
+(`pnpm run test:negative-controls`) runs it and checks that the run exits 1,
+reports the rejection as a test error, still runs the test after the
+rejecting body, and records the post-`done` rejection. Result: all 8 checks
+pass (`/tmp/cr-final/neg.log`).
+
+## Runtime validation
 
 All requests through the proxy (`http://127.0.0.1:3575`), client header
 `x-client: penpot-exporter/develop`, fresh Alpha and Beta sessions. Evidence
-`evidence/acceptance-head.jsonl`, 21 checks, exit 0:
+`evidence/acceptance-head.jsonl`, 21 checks, exit 0 (file name kept from the
+R4 procedure):
 
 | Check | Result |
 | --- | --- |
@@ -175,7 +200,7 @@ Proxy header trace (`logs/proxy-headers.log`, 12:59:12 UTC): `get-page` and
 
 | Id | R4 finding | R6 result | Where fixed |
 | --- | --- | --- | --- |
-| D1 | Suite exits 1; harness rejection | Closed: 34/116, exit 0 | `a294affd`, `9602afd5`, `1031dc74` |
+| D1 | Suite exits 1; harness rejection | Closed: 35/119, exit 0 | `a294affd`, `9602afd5`, `1031dc74`, CR-E03, CR-E04 |
 | D2 | WASM `get-page` lacks `X-Client` | Closed: WASM sync and job 200 | `a294affd` |
 | D3 | 60 s cached identity | Closed: cache removed, next call 401 | `c9187f2b` (PR #126) |
 | D4 | PR #125 message mismatch | Open, maintainer record item | not in scope |
@@ -189,3 +214,5 @@ Proxy header trace (`logs/proxy-headers.log`, 12:59:12 UTC): `get-page` and
   capacity test.
 - No change to exporter auth source in R6; the report records the tested
   state only.
+- R6 file name kept for continuity with the R4 report; the content is an
+  implementation validation, not an independent acceptance.
