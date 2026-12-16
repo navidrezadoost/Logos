@@ -39,6 +39,25 @@
 
 (def state (atom {}))
 
+(defn- valid-connection-session?
+  [cfg wsp]
+  (if (contains? wsp ::authenticated-session-id)
+    (session/valid-session? (::session/manager cfg)
+                            (::authenticated-session-id wsp)
+                            (::profile-id wsp))
+    ;; Direct handler tests do not represent an authenticated HTTP upgrade.
+    true))
+
+(defn- close-invalid-session!
+  [wsp]
+  (when-let [close-ch (::ws/close-ch wsp)]
+    (let [[previous _] (swap-vals! (::ws/state wsp)
+                                   assoc
+                                   ::invalid-session
+                                   true)]
+      (when-not (::invalid-session previous)
+        (sp/put! close-ch [4401 "session no longer valid"])))))
+
 ;; REPL HELPERS
 
 (defn repl-get-connections-for-file
@@ -93,7 +112,7 @@
     (:type message)))
 
 (defmethod handle-message :open
-  [{:keys [::mbus/msgbus]} {:keys [::ws/id ::ws/output-ch ::ws/state ::profile-id ::session-id] :as wsp} _]
+  [{:keys [::mbus/msgbus] :as cfg} {:keys [::ws/id ::ws/output-ch ::ws/state ::profile-id ::session-id] :as wsp} _]
   (l/trace :fn "handle-message" :event "open" :conn-id id)
   (let [ch (sp/chan :buf (sp/dropping-buffer 16)
                     :xf  (remove #(= (:session-id %) session-id)))]
@@ -102,8 +121,15 @@
     ;; channel (send them to the client).
     (swap! state assoc ::profile-subscription {:channel ch})
 
-    ;; Forward the subscription messages directly to the websocket output channel
-    (sp/pipe ch output-ch false)
+    ;; HTTP middleware validates only the initial upgrade request; recheck the
+    ;; stored session before sending each message on this long-lived socket.
+    (sp/go-loop []
+      (when-let [message (sp/take! ch)]
+        (if (valid-connection-session? cfg wsp)
+          (do
+            (sp/put! output-ch message)
+            (recur))
+          (close-invalid-session! wsp))))
 
     ;; Subscribe to the profile topic on msgbus/redis
     (mbus/sub! msgbus :topic profile-id :chan ch)
@@ -151,7 +177,7 @@
       nil)))
 
 (defmethod handle-message :subscribe-team
-  [cfg {:keys [::ws/id ::ws/state ::ws/output-ch ::session-id ::profile-id]} {:keys [team-id] :as params}]
+  [cfg {:keys [::ws/id ::ws/state ::ws/output-ch ::session-id ::profile-id] :as wsp} {:keys [team-id] :as params}]
   (l/trace :fn "handle-message" :event "subscribe-team" :team-id team-id :conn-id id)
   (teams/check-read-permissions! cfg profile-id team-id)
   (let [prev-subs       (get @state ::team-subscription)
@@ -170,14 +196,17 @@
     ;; Team subscription behavior.
     (sp/go-loop []
       (when-let [{:keys [file-id] :as message} (sp/take! channel)]
-        (let [allowed? (or (nil? file-id)
-                           (try
-                             (boolean (files/has-read-permissions?
-                                       cfg profile-id file-id))
-                             (catch Throwable _ false)))]
-          (when allowed?
-            (sp/put! output-ch message)))
-        (recur)))
+        (if (valid-connection-session? cfg wsp)
+          (do
+            (let [allowed? (or (nil? file-id)
+                               (try
+                                 (boolean (files/has-read-permissions?
+                                           cfg profile-id file-id))
+                                 (catch Throwable _ false)))]
+              (when allowed?
+                (sp/put! output-ch message)))
+            (recur))
+          (close-invalid-session! wsp))))
     (mbus/sub! (::mbus/msgbus cfg) :topics topics :chan channel)
 
     (let [subs {:team-id team-id
@@ -193,7 +222,7 @@
 
 
 (defmethod handle-message :subscribe-file
-  [cfg {:keys [::ws/id ::ws/state ::ws/output-ch ::session-id ::profile-id]} {:keys [file-id] :as params}]
+  [cfg {:keys [::ws/id ::ws/state ::ws/output-ch ::session-id ::profile-id] :as wsp} {:keys [file-id] :as params}]
   (l/trace :fn "handle-message" :event "subscribe-file" :file-id file-id :conn-id id)
   (bfc/check-file-exists cfg file-id)
   (files/check-read-permissions! cfg profile-id file-id)
@@ -213,30 +242,32 @@
     ;; cannot continue receiving file messages from the shared bus.
     (sp/go-loop []
       (when-let [{:keys [type] :as message} (sp/take! fch)]
-        (if (try
-              (boolean (files/has-read-permissions? cfg profile-id file-id))
-              (catch Throwable _ false))
-          (do
-            (sp/put! output-ch message)
-            (when (or (= :join-file type)
-                      (= :leave-file type)
-                      (= :disconnect type))
-              (let [message {:type :presence
-                             :file-id file-id
-                             :session-id session-id
-                             :profile-id profile-id}]
-                (mbus/pub! (::mbus/msgbus cfg)
-                           :topic file-id
-                           :message message)))
-            (recur))
-          (do
-            (sp/close! fch)
-            (mbus/purge! (::mbus/msgbus cfg) [fch])
-            (swap! state (fn [current]
-                           (if (= fch (get-in current
-                                              [::file-subscription :channel]))
-                             (dissoc current ::file-subscription)
-                             current)))))))
+        (if-not (valid-connection-session? cfg wsp)
+          (close-invalid-session! wsp)
+          (if (try
+                (boolean (files/has-read-permissions? cfg profile-id file-id))
+                (catch Throwable _ false))
+            (do
+              (sp/put! output-ch message)
+              (when (or (= :join-file type)
+                        (= :leave-file type)
+                        (= :disconnect type))
+                (let [message {:type :presence
+                               :file-id file-id
+                               :session-id session-id
+                               :profile-id profile-id}]
+                  (mbus/pub! (::mbus/msgbus cfg)
+                             :topic file-id
+                             :message message)))
+              (recur))
+            (do
+              (sp/close! fch)
+              (mbus/purge! (::mbus/msgbus cfg) [fch])
+              (swap! state (fn [current]
+                             (if (= fch (get-in current
+                                                [::file-subscription :channel]))
+                               (dissoc current ::file-subscription)
+                               current))))))))
 
     ;; Subscribe to file topic
     (mbus/sub! (::mbus/msgbus cfg) :topic file-id :chan fch)
@@ -333,7 +364,7 @@
   message)
 
 (defn- http-handler
-  [cfg {:keys [params ::session/profile-id] :as request}]
+  [cfg {:keys [params ::session/profile-id ::session/session] :as request}]
   (let [session-id (some-> params :session-id uuid/parse*)]
     (when-not (uuid? session-id)
       (ex/raise :type :validation
@@ -341,7 +372,7 @@
                 :hint "missing or invalid session-id found"))
 
     (cond
-      (not profile-id)
+      (or (not profile-id) (not (:id session)))
       (ex/raise :type :authentication
                 :hint "authentication required")
 
@@ -361,9 +392,13 @@
                                      ::ws/on-rcv-message (partial on-rcv-message cfg)
                                      ::ws/on-snd-message (partial on-snd-message cfg)
                                      ::ws/on-connect (partial on-connect cfg)
-                                     ::ws/handler (partial handle-message cfg)
+                                     ::ws/handler (fn [wsp message]
+                                                    (if (valid-connection-session? cfg wsp)
+                                                      (handle-message cfg wsp message)
+                                                      (close-invalid-session! wsp)))
                                      ::profile-id profile-id
-                                     ::session-id session-id)}))))
+                                     ::session-id session-id
+                                     ::authenticated-session-id (:id session))}))))
 
 
 (def ^:private schema:routes-params

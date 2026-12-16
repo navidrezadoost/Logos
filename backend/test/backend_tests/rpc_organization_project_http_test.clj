@@ -263,6 +263,31 @@
                                  :cookie cookie})]
      (assoc response :data (read-json (:body response))))))
 
+(declare ^:private update-file-request-at)
+
+(defn- update-file-request
+  [client cookie file-id changes]
+  (let [file (:data (rpc client cookie "get-file" {:id file-id}))]
+    (update-file-request-at client cookie file-id file changes)))
+
+(defn- update-file-request-at
+  [client cookie file-id file changes]
+  (let [body     {:id (if (uuid? file-id) file-id (java.util.UUID/fromString file-id))
+                  :session-id (uuid/next)
+                  :revn (:revn file)
+                  :vern (:vern file)
+                  :changes changes}
+        response (jhttp/send {:method :post
+                              :uri (str base-uri "/api/rpc/command/update-file")
+                              :headers {"accept" "application/json"
+                                        "content-type" "application/transit+json"
+                                        "x-client" "penpot-test"
+                                        "cookie" cookie}
+                              :body (tr/encode-str body {:type :json})
+                              :timeout 20000}
+                             {:client client :as :string})]
+    (assoc response :data (read-json (:body response)))))
+
 (defn- login!
   [client email password]
   (let [response (send-request client
@@ -1281,7 +1306,92 @@
         (ws-send! g-ws {:type :subscribe-file :file-id (:id file)})
         (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
         (t/is (ws-wait-for! (:received owner-ws)
-                            #(contains? #{:join-file :presence} (:type %)) 5000))
+                            #(and (= :join-file (:type %))
+                                  (= (:id grantee) (:profile-id %)))
+                            5000))
+
+        ;; Pointer state from one authorized editor reaches the other live
+        ;; socket on the subscribed File topic.
+        (ws-send! g-ws {:type :pointer-update
+                        :file-id (:id file)
+                        :position {:x 12 :y 34}
+                        :zoom 1.25})
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :pointer-update (:type %))
+                                  (= (:id grantee) (:profile-id %))
+                                  (= {:x 12 :y 34} (:position %)))
+                            5000))
+
+        ;; A native authenticated File edit emits a change event that both
+        ;; designers receive, and the next authenticated read sees its revision.
+        (let [file-data (get-in (rpc client (:cookie grantee) "get-file"
+                                     {:id (:id file)})
+                                [:data])
+              page-id   (first (get-in file-data [:data :pages]))
+              before    (:revn file-data)
+              edit      (update-file-request
+                         client (:cookie grantee) (:id file)
+                         [{:type :mod-page
+                           :id (->uuid page-id)
+                           :name "collaborative update"}])]
+          (t/is (= 200 (:status edit)) (pr-str (:data edit)))
+          (t/is (ws-wait-for! (:received owner-ws)
+                              #(and (= :file-change (:type %))
+                                    (= (inc before) (:revn %)))
+                              5000))
+          (t/is (ws-wait-for! (:received g-ws)
+                              #(and (= :file-change (:type %))
+                                    (= (inc before) (:revn %)))
+                              5000))
+          (t/is (= (inc before)
+                   (get-in (rpc client cookie "get-file" {:id (:id file)})
+                           [:data :revn]))))
+
+        ;; Two distinct page additions submitted from the same captured
+        ;; revision must both persist when their requests overlap.
+        (let [base-file (get-in (rpc client cookie "get-file" {:id (:id file)})
+                                [:data])
+              page-a    (uuid/next)
+              page-b    (uuid/next)
+              start     (promise)
+              edit-a    (future
+                          @start
+                          (update-file-request-at
+                           client cookie (:id file) base-file
+                           [{:type :add-page :id page-a :name "parallel-a"}]))
+              edit-b    (future
+                          @start
+                          (update-file-request-at
+                           client (:cookie grantee) (:id file) base-file
+                           [{:type :add-page :id page-b :name "parallel-b"}]))]
+          (deliver start true)
+          (let [result-a @edit-a
+                result-b @edit-b
+                current  (get-in (rpc client cookie "get-file" {:id (:id file)})
+                                 [:data])
+                pages    (set (get-in current [:data :pages]))]
+            (t/is (= 200 (:status result-a)) (pr-str (:data result-a)))
+            (t/is (= 200 (:status result-b)) (pr-str (:data result-b)))
+            (t/is (contains? pages (str page-a)))
+            (t/is (contains? pages (str page-b)))
+            (t/is (= (+ 2 (:revn base-file)) (:revn current)))))
+
+        ;; A fresh socket can rejoin after reconnect; a new authenticated read
+        ;; returns the complete persisted revision, including both edits.
+        (let [reconnected (ws-connect! (:cookie grantee) (uuid/next))]
+          (try
+            (ws-send! reconnected {:type :subscribe-file :file-id (:id file)})
+            (t/is (ws-wait-for! (:received owner-ws)
+                                #(and (= :join-file (:type %))
+                                      (= (:id grantee) (:profile-id %)))
+                                5000))
+            (let [reloaded (get-in (rpc client (:cookie grantee) "get-file"
+                                        {:id (:id file)})
+                                   [:data])]
+              (t/is (pos? (:revn reloaded)))
+              (t/is (= 3 (count (get-in reloaded [:data :pages])))))
+            (finally
+              (ws-close! reconnected))))
 
         ;; Both authorized subscribers receive a file topic message.
         (publish! {:type :file-change :file-id (str (:id file))
@@ -1317,6 +1427,104 @@
           (t/is (not-any? #(= :join-file (:type %)) @(:received m-ws)))
           (finally
             (ws-close! m-ws)))))))
+
+(t/deftest websocket-session-revocation-stops-file-delivery
+  (let [client   (http-client)
+        owner    (signup! client 1 "a-ws-session-owner@example.com")
+        team-id  (:default-team-id owner)
+        {:keys [cookie]} owner
+        {:keys [project-id]} (create-org-project!
+                              client cookie team-id "WS Session Project")
+        file     (create-file! 1 (->uuid project-id) (:id owner) "ws-session-file")
+        msgbus   (::mbus/msgbus th/*system*)
+        publish! (fn []
+                   (mbus/pub! msgbus :topic (:id file)
+                              :message {:type :file-change
+                                        :file-id (str (:id file))
+                                        :revn 7
+                                        :lagged false}))]
+    (let [owner-ws (ws-connect! cookie (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        ;; This protocol has no subscription acknowledgement; allow the
+        ;; server-side handler to attach the shared-bus listener before probe.
+        (Thread/sleep 250)
+        (mbus/pub! msgbus :topic (:id file)
+                   :message {:type :file-change
+                             :file-id (str (:id file))
+                             :revn 6
+                             :lagged false})
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :file-change (:type %)) (= 6 (:revn %))) 5000))
+        (reset! (:received owner-ws) [])
+
+        ;; A server-side session revocation must also end the authority of an
+        ;; already-open WebSocket, not only reject its next HTTP handshake.
+        (db-exec! "DELETE FROM http_session_v2 WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (publish!)
+        (t/is (not (ws-wait-for! (:received owner-ws)
+                                 #(and (= :file-change (:type %)) (= 7 (:revn %)))
+                                 1500)))
+        (finally
+          (ws-close! owner-ws))))))
+
+(t/deftest websocket-idle-and-absolute-expiry-stop-file-delivery
+  (let [client   (http-client)
+        owner    (signup! client 1 "a-ws-expiry-owner@example.com")
+        team-id  (:default-team-id owner)
+        {:keys [cookie]} owner
+        {:keys [project-id]} (create-org-project!
+                              client cookie team-id "WS Expiry Project")
+        file     (create-file! 1 (->uuid project-id) (:id owner) "ws-expiry-file")
+        msgbus   (::mbus/msgbus th/*system*)
+        publish! (fn [revn]
+                   (mbus/pub! msgbus :topic (:id file)
+                              :message {:type :file-change
+                                        :file-id (str (:id file))
+                                        :revn revn
+                                        :lagged false}))]
+    (let [owner-ws (ws-connect! cookie (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        (Thread/sleep 250)
+        (publish! 8)
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :file-change (:type %)) (= 8 (:revn %))) 5000))
+        (reset! (:received owner-ws) [])
+        (db-exec! "UPDATE http_session_v2
+                      SET modified_at = now() - interval '8 days'
+                    WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (publish! 9)
+        (t/is (not (ws-wait-for! (:received owner-ws)
+                                 #(and (= :file-change (:type %)) (= 9 (:revn %)))
+                                 1500)))
+        (finally
+          (ws-close! owner-ws))))
+
+    ;; A new login gives the second socket a fresh session. Aging only its
+    ;; creation time exercises the absolute cap independently of idle expiry.
+    (let [next-session (login! client (:email owner) password)
+          owner-ws     (ws-connect! (:cookie next-session) (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+        (Thread/sleep 250)
+        (publish! 10)
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(and (= :file-change (:type %)) (= 10 (:revn %))) 5000))
+        (reset! (:received owner-ws) [])
+        (db-exec! "UPDATE http_session_v2
+                      SET created_at = now() - interval '31 days',
+                          modified_at = now()
+                    WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (publish! 11)
+        (t/is (not (ws-wait-for! (:received owner-ws)
+                                 #(and (= :file-change (:type %)) (= 11 (:revn %)))
+                                 1500)))
+        (finally
+          (ws-close! owner-ws))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Webhook dispatch boundary
