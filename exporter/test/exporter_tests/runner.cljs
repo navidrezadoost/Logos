@@ -160,9 +160,50 @@
   {:once (apply merge (keep :once fixtures))
    :each (apply merge (keep :each fixtures))})
 
+(defn- observe-rejection
+  [value]
+  (when (and (some? value) (fn? (.-then value)))
+    (.then value
+           (fn [_] nil)
+           (fn [reason]
+             (swap! unhandled-rejections conj reason)
+             nil)))
+  value)
+
+(defn- observe-async-test
+  "Wraps an `IAsyncTest` so the promise its body returns is observed.
+
+  `cljs.test/run-block` invokes an `IAsyncTest` and drops the value the
+  invocation returns. The `t/async` macro compiles to an `async` function, so
+  that value is a promise. When a test body throws, the promise rejects with
+  no handler and Node aborts the run before the summary prints. The wrapper
+  forwards the invocation and attaches a handler that records the reason.
+  The runner then fails the run because `unhandled-rejections` is non-empty."
+  [value]
+  (if (and (some? value) (t/async? value))
+    (let [proxy (js/Object.create value)]
+      (set! (.-cljs$core$IFn$_invoke$arity$1 proxy)
+            (fn [done]
+              (observe-rejection
+               (.call (.-cljs$core$IFn$_invoke$arity$1 value) value done))))
+      proxy)
+    value))
+
+(defn- observe-test-fn
+  [test-fn]
+  (fn []
+    (observe-async-test (test-fn))))
+
+(defn- observe-test-var
+  [v]
+  (let [m (meta v)]
+    (if-let [test-fn (:test m)]
+      (with-meta v (assoc m :test (observe-test-fn test-fn)))
+      v)))
+
 (defn- run-test-vars!
   [tests]
-  (let [vars     (vec (mapcat :vars tests))
+  (let [vars     (mapv observe-test-var (vec (mapcat :vars tests)))
         fixtures (merge-fixtures (map :fixtures tests))
         env      (assoc (t/empty-env)
                         :once-fixtures (:once fixtures)
