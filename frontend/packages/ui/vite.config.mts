@@ -3,18 +3,21 @@ import { defineConfig, esmExternalRequirePlugin } from "vite";
 import react from "@vitejs/plugin-react";
 import dts from "vite-plugin-dts";
 import * as path from "path";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname as dirOf } from "node:path";
 
 const externalDeps = ["react", "react-dom", "react/jsx-runtime"];
 
 const copyCssPlugin = () => ({
   name: "copy-css",
   closeBundle: () => {
-    try {
-      copyFileSync("dist/ui.css", "../../resources/public/css/ui.css");
-    } catch (e) {
-      console.log("Error copying css file", e);
-    }
+    const dest = "../../resources/public/css/ui.css";
+    // The destination directory is created by `build:app:assets`, which runs
+    // after `pnpm install` (and its postinstall build of this package). Create
+    // it here so a fresh checkout still receives the stylesheet, and let a
+    // failed copy fail the build instead of silently shipping without it.
+    mkdirSync(dirOf(dest), { recursive: true });
+    copyFileSync("dist/ui.css", dest);
   },
 });
 

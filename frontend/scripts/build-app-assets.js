@@ -9,3 +9,4 @@ await h.compileSvgSprites();
 await h.compileTranslations();
 await h.compileTemplates();
 await h.compilePolyfills();
+await h.ensureDistributionCss();
