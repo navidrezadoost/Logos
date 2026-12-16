@@ -108,13 +108,14 @@ so the `empty?` assertions fail when an unexpected job operation runs.
 
 ### CR-E04 - negative controls
 
-`exporter-tests.negative-control-test` holds three tests that fail on purpose.
-The runner keeps this namespace out of the default run and accepts it only
-through `--focus`. `node scripts/test-negative-controls.js`
-(`pnpm run test:negative-controls`) runs it and checks that the run exits 1,
-reports the rejection as a test error, still runs the test after the
-rejecting body, and records the post-`done` rejection. Result: all 8 checks
-pass (`/tmp/cr-final/neg.log`).
+`exporter-tests.negative-control-test` holds five tests for rejection,
+continuation, duplicate completion, and late rejection. The runner keeps this
+namespace out of the default run and accepts it only through `--focus`.
+`node scripts/test-negative-controls.js` (`pnpm run test:negative-controls`)
+runs it and checks that the process exits 1, reports the rejection as a test
+error, continues after the rejection, advances once after duplicate `done`
+calls, and records the post-`done` rejection. Result: all 10 checks pass
+(`/tmp/cr-final/neg.log`).
 
 ## Runtime validation
 
@@ -177,7 +178,10 @@ Ran the R4 scripts against the current bundle (`evidence/r6-revoke.jsonl`,
 | After 60 s | 401 | 401 |
 
 The 60 s window is closed. The first exporter call after revocation is
-rejected; no job is created, read or cancelled, and no worker is allocated.
+rejected. In the recorded Redis check, the `penpot.exporter.*` key set stayed
+unchanged (8 keys before and after), and no `penpot.notification.*` lists were
+present. These observations do not instrument in-process worker allocation
+or prove that no job operation was attempted.
 The bundle serves the no-cache resolver: `create_profile_id_resolver` in
 `exporter/target/app.js` is a plain call-through with no cache atom, and the
 two `penpot-exporter/` header sites (auth and wasm RPC) are present.

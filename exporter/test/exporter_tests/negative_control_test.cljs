@@ -27,6 +27,17 @@
     (t/is true "the runner reached the test after a rejecting async body")
     (h/finish! done)))
 
+(t/deftest duplicate-done-calls-finish-the-test-once
+  (t/async done
+    ;; The runner must treat repeated completion calls as one continuation.
+    (h/finish! done)
+    (h/finish! done)))
+
+(t/deftest test-after-duplicate-done-runs-once
+  (t/async done
+    (t/is true "the runner continued once after duplicate completion")
+    (h/finish! done)))
+
 (t/deftest rejecting-body-after-done-makes-the-run-fail
   (t/async done
     (h/finish! done)
