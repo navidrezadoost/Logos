@@ -1429,7 +1429,13 @@
                                                           (:email developer)))]
         (t/is (= "requested" (:status requested))))
       (t/is (= "cancelled"
-               (:status (:result (cancel-handoff! reviewer (:id replacement)))))))))
+               (:status (:result (cancel-handoff! reviewer (:id replacement))))))
+      (let [acknowledged (:result (create-handoff! owner (:id review) "acknowledged"))]
+        (assign-handoff-developer! owner (:id acknowledged) (:email developer))
+        (acknowledge-handoff! developer (:id acknowledged))
+        (t/is (= "acknowledged" (:status (handoff-row (:id acknowledged)))))
+        (t/is (= "cancelled"
+                 (:status (:result (cancel-handoff! owner (:id acknowledged))))))))))
 
 (t/deftest cancellation-racing-with-acknowledgment-remains-terminal
   (let [{:keys [owner developer review]} (approved-review-fixture)
