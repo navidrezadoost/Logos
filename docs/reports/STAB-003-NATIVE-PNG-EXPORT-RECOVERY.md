@@ -95,6 +95,25 @@ With a second authenticated user:
 
 Authorization is enforced along the export path and was not touched.
 
+Additional checks for anonymous callers on the legacy `POST /api/export`:
+
+- No session, body `:profile-id` set to the owner, `:wait true` → 400
+  (`render-params`: `:token nil`).
+- No session, body `:profile-id` set to the owner, `:wait false` → HTTP 200
+  with a resource handle, then the job ends in `state="error"` with the same
+  `render-params` spec assertion. No PNG is uploaded or delivered.
+- `POST /api/export/jobs` without a session → 401 `authentication-required`.
+
+The 200 handle for the anonymous async call is the legacy contract: it
+never results in a rendered artifact. Recorded here, not changed.
+
+## Exporter test suite
+
+`exporter/test/exporter_tests` (22 tests, 68 assertions) passes on this
+baseline (`exit 0`, log `/tmp/stab003/logs/exporter-tests.log`). These tests
+cover job state, scheduler, renderer, shell, wasm pool and HTTP listen; none
+cover `resolve-profile-id` or the legacy body-profile fallback.
+
 ## Observations, not fixed
 
 - `js/config-render.js` is referenced by the render page but is not generated
