@@ -2,12 +2,31 @@
 
 ## HARD RULES (always apply — no exceptions)
 
-- **Never `git push`, force-push, or modify `git origin`** (or any other remote).
-  The user pushes from their own shell. If a push is required to surface the
-  agent's work (e.g. force-push after an amend), state this in the response and
-  wait for the user to push. Do not change the remote URL, do not switch SSH↔HTTPS.
-- **Never amend a commit that has been pushed** unless the user explicitly asks.
-  If the user pushes, treat that commit as final from the agent's side.
+- **LOGOS-GOV-001 — assigned-branch publication policy.** Follow
+  [LOGOS Dual-Agent Development Workflow](docs/engineering/LOGOS_DUAL_AGENT_DEVELOPMENT_WORKFLOW.md).
+  The canonical remote is `https://github.com/navidrezadoost/Logos.git`.
+  Deepseek owns `$HOME/Documents/Github/deepseek-logos` on `deepseek_develop`;
+  GapGPT owns `$HOME/Documents/Github/gapgpt-logos` on `gap_gpt_develop`.
+  `development` is the accepted integration branch; `main` is legacy.
+  Within an explicitly PO-authorized assignment, agents may fetch, merge
+  accepted `origin/development`, resolve conflicts, test, commit, normally push
+  **only their assigned branch**, and create/update the assigned PR targeting
+  `development`. No repeated approval is required for those routine operations.
+  Never push directly to `development`, `main`, or another agent's branch;
+  never force-push (including force-with-lease), rewrite published history,
+  change remote URLs/authentication, delete persistent branches, self-approve,
+  or merge your own PR. The PO or an authorized non-author integrator merges
+  after independent review and applicable checks. Use regular merge commits;
+  preserve agent branches. Synchronize before work, before PR submission, and
+  after accepted integrations at safe checkpoints; preserve active work.
+- **Verify the workspace at session start/restart.** Use `pwd -P` only to check
+  a wrong inherited directory; do not inspect files or Git there. Initialize
+  or explicitly enter your assigned clone, verify its identity, branch and
+  remote before repository commands, and do not access the peer clone or the
+  original PO-owned `Logos` checkout. Path checks are not OS isolation.
+- **Never amend a published commit or otherwise rewrite published history.**
+  Use corrective commits or reviewed revert PRs. Do not expand an assignment
+  or waive publication, review, security or release controls on your own.
 - **Never edit `CHANGES.md` by hand** in commits or PRs. The changelog is
   generated from GitHub milestones during the release process; update it only
   via `mem:workflow/updating-changelog` (the `update-changelog` skill flow) or
