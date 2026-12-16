@@ -134,8 +134,12 @@
                        (ex/raise :type :authentication
                                  :code :authentication-required
                                  :hint "no valid session or authorized share link"))
-                     (->> (map #(authorize-share-page nil %) share-exports)
-                          (p/all)
+                     (->> (reduce (fn [pending export]
+                                    (p/mcat pending
+                                            (fn [_]
+                                              (authorize-share-page nil export))))
+                                  (p/resolved nil)
+                                  share-exports)
                           (p/fmap (constantly (profile-id-for-legacy-export nil))))))))))
 
 (defn require-profile-id
