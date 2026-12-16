@@ -9,6 +9,7 @@ import {
   evidenceDirectory,
   nativeOrigin,
 } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 const execFileAsync = promisify(execFile);
 const projectRoot = resolve(import.meta.dirname, "../../../../");
@@ -147,6 +148,7 @@ test("authenticated native Logos Dashboard and Workspace acceptance", async ({
     );
   }
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
   expect(new URL(page.url()).origin).toBe(nativeOrigin);
   const teamDisplay = page.locator('[class*="current-team-name"]').first();
   await expect(teamDisplay).toBeVisible();

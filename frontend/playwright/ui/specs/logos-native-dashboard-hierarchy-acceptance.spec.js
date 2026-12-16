@@ -2,6 +2,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { evidenceDirectory } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 test("authenticated Dashboard hierarchy stays clear across supported widths", async ({
   page,
@@ -32,6 +33,7 @@ test("authenticated Dashboard hierarchy stays clear across supported widths", as
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
   await expect(
     page.locator('[data-logos-dashboard-page-header="true"]'),
   ).toHaveCount(1);

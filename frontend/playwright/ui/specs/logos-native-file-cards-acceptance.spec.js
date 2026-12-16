@@ -3,6 +3,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { evidenceDirectory } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 async function sha256(response) {
   expect(response.ok()).toBe(true);
@@ -48,6 +49,7 @@ test("authenticated Aurora file cards preserve document behavior", async ({
     throw new Error("The saved native Logos session has expired.");
   }
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
 
   const projectNames = await page
     .getByTestId("project-cards")
