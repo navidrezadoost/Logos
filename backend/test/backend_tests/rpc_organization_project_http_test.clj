@@ -23,6 +23,7 @@
    [app.features.logical-deletion]
    [app.http :as-alias http]
    [app.http.client :as httpc]
+   [app.http.websocket :as ws-server]
    [app.loggers.webhooks :as webhooks]
    [app.main :as main]
    [app.migrations]
@@ -33,6 +34,7 @@
    [app.rpc.commands.projects]
    [app.rpc.commands.teams]
    [app.storage :as sto]
+   [app.util.websocket :as util-ws]
    [app.worker :as wrk]
    [backend-tests.helpers :as th]
    [clojure.java.io :as io]
@@ -45,6 +47,7 @@
   (:import
    java.io.ByteArrayOutputStream
    java.io.StringWriter
+   java.net.URI
    java.net.http.HttpClient
    java.net.http.HttpRequest
    java.net.http.HttpRequest$BodyPublishers
@@ -53,7 +56,6 @@
    java.net.http.WebSocket
    java.net.http.WebSocket$Builder
    java.net.http.WebSocket$Listener
-   java.net.URI
    java.sql.DriverManager
    java.util.concurrent.TimeUnit))
 
@@ -72,10 +74,7 @@
 (def ^:private base-uri (str "http://127.0.0.1:" http-port))
 
 (def ^:private storage-dir
-  (str (java.nio.file.Files/createTempDirectory
-        (java.nio.file.Paths/get "/tmp" (make-array String 0))
-        "penpot-p014a-org-http-"
-        (make-array java.nio.file.attribute.FileAttribute 0))))
+  (str th/*test-storage-dir*))
 
 (defn- validate-isolated-target!
   []
@@ -200,7 +199,7 @@
                                     END LOOP; END $$;"])))
   (next))
 
-(t/use-fixtures :each (th/serial reset-isolated-database))
+(t/use-fixtures :each (th/serial reset-isolated-database th/clean-storage))
 
 ;; ---------------------------------------------------------------------------
 ;; HTTP helpers
@@ -1278,6 +1277,22 @@
         (> (System/currentTimeMillis) deadline) false
         :else (do (Thread/sleep 50) (recur))))))
 
+(defn- ws-wait-until!
+  [pred timeout-ms]
+  (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
+    (loop []
+      (cond
+        (pred) true
+        (> (System/currentTimeMillis) deadline) false
+        :else (do (Thread/sleep 25) (recur))))))
+
+(defn- ws-connection-for-profile
+  [profile-id]
+  (some (fn [[_ connection]]
+          (when (= profile-id (::ws-server/profile-id connection))
+            connection))
+        @ws-server/state))
+
 (defn- ws-close!
   [{:keys [ws]}]
   (try
@@ -1397,22 +1412,29 @@
         (publish! {:type :file-change :file-id (str (:id file))
                    :revn 2 :lagged false})
         (t/is (ws-wait-for! (:received owner-ws)
-                            #(= :file-change (:type %)) 5000))
+                            #(and (= :file-change (:type %))
+                                  (= 2 (:revn %))) 5000))
         (t/is (ws-wait-for! (:received g-ws)
-                            #(= :file-change (:type %)) 5000))
+                            #(and (= :file-change (:type %))
+                                  (= 2 (:revn %))) 5000))
 
         ;; Revocation stops delivery on the live connection.
-        (revoke-project! project-id (:id grantee))
-        (reset! (:received g-ws) [])
-        (publish! {:type :file-change :file-id (str (:id file))
-                   :revn 3 :lagged false})
-        (Thread/sleep 1500)
-        (t/is (not-any? #(= :file-change (:type %)) @(:received g-ws)))
+        (let [grantee-connection (ws-connection-for-profile (:id grantee))
+              grantee-state (::util-ws/state grantee-connection)]
+          (revoke-project! project-id (:id grantee))
+          (reset! (:received g-ws) [])
+          (publish! {:type :file-change :file-id (str (:id file))
+                     :revn 3 :lagged false})
+          (Thread/sleep 1500)
+          (t/is (not-any? #(= :file-change (:type %)) @(:received g-ws)))
+          (t/is (ws-wait-until! #(nil? (::ws-server/file-subscription @grantee-state))
+                                5000)
+                "the revoked file subscription is cleaned up")
 
         ;; The owner still receives the same message after the revocation.
-        (t/is (ws-wait-for! (:received owner-ws)
-                            #(and (= :file-change (:type %))
-                                  (= 3 (:revn %))) 5000))
+          (t/is (ws-wait-for! (:received owner-ws)
+                              #(and (= :file-change (:type %))
+                                    (= 3 (:revn %))) 5000)))
         (finally
           (ws-close! owner-ws)
           (ws-close! g-ws))))
@@ -1443,8 +1465,20 @@
                                         :file-id (str (:id file))
                                         :revn 7
                                         :lagged false}))]
-    (let [owner-ws (ws-connect! cookie (uuid/next))]
+    (let [client-session-id (uuid/next)
+          owner-ws          (ws-connect! cookie client-session-id)]
       (try
+        (t/is (ws-wait-until! #(some? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "the authenticated connection reaches the server registry")
+        (let [connection (ws-connection-for-profile (:id owner))]
+          (t/is (= client-session-id (::ws-server/session-id connection))
+                "the client collaboration-session id is retained separately")
+          (t/is (uuid? (::ws-server/authenticated-session-id connection))
+                "the authenticated HTTP session id is stored separately")
+          (t/is (not= (::ws-server/session-id connection)
+                      (::ws-server/authenticated-session-id connection))
+                "the client id cannot stand in for the authenticated session"))
         (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
         ;; This protocol has no subscription acknowledgement; allow the
         ;; server-side handler to attach the shared-bus listener before probe.
@@ -1466,6 +1500,69 @@
         (t/is (not (ws-wait-for! (:received owner-ws)
                                  #(and (= :file-change (:type %)) (= 7 (:revn %)))
                                  1500)))
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "the server closes an invalidated live connection")
+        (t/is (ws-wait-until! #(nil? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "the connection registry releases the invalidated socket")
+        (finally
+          (ws-close! owner-ws))))))
+
+(t/deftest websocket-session-revocation-rejects-incoming-subscription
+  (let [client  (http-client)
+        owner   (signup! client 1 "a-ws-incoming-revoke@example.com")
+        team-id (->uuid (:default-team-id owner))
+        owner-ws (ws-connect! (:cookie owner) (uuid/next))]
+    (try
+      (t/is (ws-wait-until! #(some? (ws-connection-for-profile (:id owner)))
+                            5000)
+            "the authenticated connection reaches the server registry")
+      (let [connection (ws-connection-for-profile (:id owner))
+            connection-id (::util-ws/id connection)
+            state (::util-ws/state connection)]
+        (db-exec! "DELETE FROM http_session_v2 WHERE profile_id = ?"
+                  (->uuid (:id owner)))
+        (ws-send! owner-ws {:type :subscribe-team :team-id team-id})
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "a request on a revoked session closes the connection")
+        (t/is (nil? (::ws-server/team-subscription @state))
+              "the rejected request does not create a team subscription")
+        (t/is (not-any? #{connection-id}
+                        (ws-server/repl-get-connections-for-team team-id))
+              "the revoked connection is removed from team delivery state"))
+      (finally
+        (ws-close! owner-ws)))))
+
+(t/deftest websocket-team-membership-revocation-stops-team-delivery
+  (let [client   (http-client)
+        owner    (signup! client 1 "a-ws-team-revoke@example.com")
+        team-id  (->uuid (:default-team-id owner))
+        msgbus   (::mbus/msgbus th/*system*)
+        publish! (fn [id]
+                   (mbus/pub! msgbus :topic team-id
+                              :message {:type :team-change :event-id id}))]
+    (let [owner-ws (ws-connect! (:cookie owner) (uuid/next))]
+      (try
+        (ws-send! owner-ws {:type :subscribe-team :team-id team-id})
+        (Thread/sleep 250)
+        (publish! 1)
+        (t/is (ws-wait-for! (:received owner-ws)
+                            #(= 1 (:event-id %))
+                            5000))
+        (let [connection (ws-connection-for-profile (:id owner))
+              state      (::util-ws/state connection)]
+          (db-exec! "DELETE FROM team_profile_rel
+                      WHERE team_id = ? AND profile_id = ?"
+                    team-id (->uuid (:id owner)))
+          (reset! (:received owner-ws) [])
+          (publish! 2)
+          (t/is (not (ws-wait-for! (:received owner-ws)
+                                   #(= 2 (:event-id %))
+                                   1500))
+                "team events stop after current membership is revoked")
+          (t/is (ws-wait-until! #(nil? (::ws-server/team-subscription @state))
+                                5000)
+                "revoked team subscription is removed"))
         (finally
           (ws-close! owner-ws))))))
 
@@ -1500,6 +1597,11 @@
         (t/is (not (ws-wait-for! (:received owner-ws)
                                  #(and (= :file-change (:type %)) (= 9 (:revn %)))
                                  1500)))
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "idle-expired sessions close their live websocket")
+        (t/is (ws-wait-until! #(nil? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "idle-expired connections release their server state")
         (finally
           (ws-close! owner-ws))))
 
@@ -1523,6 +1625,11 @@
         (t/is (not (ws-wait-for! (:received owner-ws)
                                  #(and (= :file-change (:type %)) (= 11 (:revn %)))
                                  1500)))
+        (t/is (not= ::timeout (deref (:closed owner-ws) 5000 ::timeout))
+              "absolute-expired sessions close their live websocket")
+        (t/is (ws-wait-until! #(nil? (ws-connection-for-profile (:id owner)))
+                              5000)
+              "absolute-expired connections release their server state")
         (finally
           (ws-close! owner-ws))))))
 

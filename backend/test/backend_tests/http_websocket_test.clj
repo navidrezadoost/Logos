@@ -8,6 +8,7 @@
   (:require
    [app.common.uuid :as uuid]
    [app.db :as db]
+   [app.http.session :as session]
    [app.http.websocket :as ws]
    [app.msgbus :as mbus]
    [app.nitrate :as nitrate]
@@ -27,8 +28,145 @@
   {::util-ws/id (uuid/next)
    ::util-ws/state state
    ::util-ws/output-ch output-ch
+   ::ws/authenticated-session-id (uuid/next)
    ::ws/profile-id profile-id
    ::ws/session-id (uuid/next)})
+
+(t/deftest websocket-session-context-fails-closed
+  (let [valid-session? (var-get (ns-resolve 'app.http.websocket
+                                            'valid-connection-session?))]
+    (t/is (false? (valid-session? {} {::ws/profile-id (uuid/next)}))
+          "missing authenticated session identity is rejected")))
+
+(t/deftest queued-profile-event-is-dropped-after-session-revocation
+  (let [send-message (var-get (ns-resolve 'app.http.websocket 'on-snd-message))
+        mark-delivery (var-get (ns-resolve 'app.http.websocket 'mark-delivery))
+        close-ch     (sp/chan :buf 1)
+        wsp          {::util-ws/close-ch close-ch
+                      ::util-ws/state (atom {})
+                      ::ws/profile-id (uuid/next)
+                      ::ws/authenticated-session-id (uuid/next)}]
+    (with-redefs [session/valid-session? (constantly false)]
+      (t/is (identical? util-ws/drop-message
+                        (send-message {::session/manager ::test-manager}
+                                      wsp
+                                      (mark-delivery {:type :profile-notification}
+                                                     {:type :profile})))
+            "a queued profile event is rejected at send time")
+      (t/is (= [4401 "session no longer valid"]
+               (sp/take! close-ch 1000 ::timeout))
+            "invalidating a queued profile event requests connection teardown"))))
+
+(t/deftest queued-team-event-is-dropped-after-membership-revocation
+  (let [send-message (var-get (ns-resolve 'app.http.websocket 'on-snd-message))
+        mark-delivery (var-get (ns-resolve 'app.http.websocket 'mark-delivery))
+        team-id      (uuid/next)
+        team-ch      (sp/chan)
+        state        (atom {::ws/team-subscription {:team-id team-id
+                                                    :channel team-ch}})
+        wsp          {::util-ws/state state
+                      ::ws/profile-id (uuid/next)
+                      ::ws/authenticated-session-id (uuid/next)}]
+    (with-redefs [session/valid-session? (constantly true)
+                  teams/has-read-permissions? (constantly false)
+                  mbus/purge! (fn [_ _] nil)]
+      (t/is (identical? util-ws/drop-message
+                        (send-message {::session/manager ::test-manager
+                                       ::mbus/msgbus ::test-msgbus}
+                                      wsp
+                                      (mark-delivery {:type :team-change}
+                                                     {:type :team
+                                                      :team-id team-id})))
+            "queued team events are rechecked after access is revoked")
+      (t/is (nil? (::ws/team-subscription @state))
+            "the revoked team subscription is removed")
+      (t/is (nil? (sp/take! team-ch 10 ::timeout))
+            "the revoked team channel is closed"))))
+
+(t/deftest queued-file-event-is-dropped-after-access-revocation
+  (let [send-message (var-get (ns-resolve 'app.http.websocket 'on-snd-message))
+        mark-delivery (var-get (ns-resolve 'app.http.websocket 'mark-delivery))
+        file-id      (uuid/next)
+        file-ch      (sp/chan)
+        state        (atom {::ws/file-subscription {:file-id file-id
+                                                    :channel file-ch}})
+        wsp          {::util-ws/state state
+                      ::ws/profile-id (uuid/next)
+                      ::ws/authenticated-session-id (uuid/next)}]
+    (with-redefs [session/valid-session? (constantly true)
+                  files/has-read-permissions? (constantly false)
+                  mbus/purge! (fn [_ _] nil)]
+      (t/is (identical? util-ws/drop-message
+                        (send-message {::session/manager ::test-manager
+                                       ::mbus/msgbus ::test-msgbus}
+                                      wsp
+                                      (mark-delivery {:type :file-change
+                                                      :file-id file-id}
+                                                     {:type :file
+                                                      :file-id file-id})))
+            "queued file events are rechecked after access is revoked")
+      (t/is (nil? (::ws/file-subscription @state))
+            "the revoked file subscription is removed")
+      (t/is (nil? (sp/take! file-ch 10 ::timeout))
+            "the revoked file channel is closed"))))
+
+(t/deftest websocket-close-cleans-subscriptions-without-session-check
+  (let [profile-ch (sp/chan)
+        team-ch    (sp/chan)
+        file-ch    (sp/chan)
+        state      (atom {::ws/profile-subscription {:channel profile-ch}
+                          ::ws/team-subscription {:channel team-ch}
+                          ::ws/file-subscription {:channel file-ch
+                                                  :topic :file-topic}})
+        purged     (atom [])
+        published  (atom [])
+        wsp        {::util-ws/id (uuid/next)
+                    ::util-ws/state state
+                    ::ws/profile-id (uuid/next)
+                    ::ws/session-id (uuid/next)
+                    ::ws/authenticated-session-id (uuid/next)}]
+    (with-redefs [mbus/purge! (fn [_ channels] (swap! purged into channels))
+                  mbus/pub! (fn [& args] (swap! published conj args))]
+      ((get-method ws/handle-message :close)
+       {::mbus/msgbus ::test-msgbus}
+       wsp
+       {:type :close}))
+    (t/is (= {} @state) "connection subscription state is cleared")
+    (t/is (= #{profile-ch team-ch file-ch} (set @purged))
+          "all three message-bus subscriptions are purged")
+    (t/is (= 1 (count @published))
+          "file disconnect presence is published")
+    (t/is (every? nil? [(sp/take! profile-ch 10 ::timeout)
+                        (sp/take! team-ch 10 ::timeout)
+                        (sp/take! file-ch 10 ::timeout)])
+          "all subscription channels are closed")))
+
+(t/deftest unsubscribe-file-removes-subscription-state
+  (let [file-id   (uuid/next)
+        file-ch   (sp/chan)
+        state     (atom {::ws/file-subscription {:file-id file-id
+                                                 :channel file-ch
+                                                 :topic file-id}})
+        published (atom [])
+        purged    (atom [])
+        wsp       {::util-ws/id (uuid/next)
+                   ::util-ws/state state
+                   ::ws/profile-id (uuid/next)
+                   ::ws/session-id (uuid/next)}]
+    (with-redefs [mbus/pub! (fn [& args] (swap! published conj args))
+                  mbus/purge! (fn [_ channels] (swap! purged into channels))]
+      ((get-method ws/handle-message :unsubscribe-file)
+       {::mbus/msgbus ::test-msgbus}
+       wsp
+       {:file-id file-id}))
+    (t/is (nil? (::ws/file-subscription @state))
+          "an unsubscribed file is removed from connection state")
+    (t/is (= [file-ch] @purged)
+          "the message-bus subscription is purged")
+    (t/is (nil? (sp/take! file-ch 10 ::timeout))
+          "the local file channel is closed")
+    (t/is (= :leave-file (-> @published first last :type))
+          "other participants receive the leave event")))
 
 (t/deftest subscribe-file-permission-check
   (let [profile1 (th/create-profile* 1 {:is-active true})

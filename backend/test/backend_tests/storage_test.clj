@@ -262,7 +262,7 @@
   "Splits `font-bytes` into a single chunk, creates an upload session,
    uploads the chunk, and returns the session-id UUID."
   [prof ^bytes font-bytes mtype]
-  (let [tmp        (fs/create-tempfile :dir "/tmp/penpot" :prefix "test-font-chunk-")
+  (let [tmp        (th/create-tempfile :prefix "test-font-chunk-")
         _          (io/write* tmp font-bytes)
         mfile      {:filename "chunk" :path tmp :mtype mtype :size (alength font-bytes)}
         session-id (-> (th/command! {::th/type :create-upload-session
@@ -688,7 +688,7 @@
                     (configure-storage-backend))
         ;; Point the fs backend at a path that is actually a file so the
         ;; blob write fails.
-        blocked (fs/path "/tmp/penpot" (str "blocked-" (uuid/next)))
+        blocked (th/test-storage-path (str "blocked-" (uuid/next)))
         _       (spit (str blocked) "x")]
     (try
       (let [broken  (assoc-in storage [::sto/backends :fs ::sto.fs/directory] (str blocked))
@@ -974,7 +974,7 @@
 
         ;; Point the fs backend at a path that is actually a file so the
         ;; blob write fails.
-        blocked (fs/path "/tmp/penpot" (str "blocked-" (uuid/next)))
+        blocked (th/test-storage-path (str "blocked-" (uuid/next)))
         _       (spit (str blocked) "x")]
     (try
       ;; remove the physical blob to simulate a stale/broken object

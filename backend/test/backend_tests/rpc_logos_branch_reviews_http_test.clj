@@ -76,6 +76,8 @@
       (assoc-in [::db/pool ::db/uri] (u/uri db-uri))
       (assoc-in [::db/pool ::db/username] db-username)
       (assoc-in [::db/pool ::db/password] db-password)
+      (assoc-in [:app.storage.fs/backend :app.storage.fs/directory]
+                (str th/*test-storage-dir*))
       (assoc-in [::http/server ::http/port] http-port)
       (assoc-in [::http/server ::http/host] "127.0.0.1")
       (assoc-in [:app.rpc/methods :app.setup/templates] templates)
@@ -92,7 +94,6 @@
 
 (defn- init-runtime
   [next]
-  (fs/create-dir "/tmp/penpot")
   (with-redefs [cf/flags (flags/parse flags/default review-flags)
                 app.common.features/get-enabled-features
                 (fn [& _] app.common.features/supported-features)

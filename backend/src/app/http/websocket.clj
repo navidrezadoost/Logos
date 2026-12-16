@@ -41,12 +41,11 @@
 
 (defn- valid-connection-session?
   [cfg wsp]
-  (if (contains? wsp ::authenticated-session-id)
-    (session/valid-session? (::session/manager cfg)
-                            (::authenticated-session-id wsp)
-                            (::profile-id wsp))
-    ;; Direct handler tests do not represent an authenticated HTTP upgrade.
-    true))
+  (and (uuid? (::authenticated-session-id wsp))
+       (uuid? (::profile-id wsp))
+       (session/valid-session? (::session/manager cfg)
+                               (::authenticated-session-id wsp)
+                               (::profile-id wsp))))
 
 (defn- close-invalid-session!
   [wsp]
@@ -57,6 +56,47 @@
                                    true)]
       (when-not (::invalid-session previous)
         (sp/put! close-ch [4401 "session no longer valid"])))))
+
+(defn- close-subscription!
+  [cfg wsp subscription-key]
+  (let [state (::ws/state wsp)
+        sub   (get @state subscription-key)
+        ch    (:channel sub)]
+    (when ch
+      (try
+        (try
+          (sp/close! ch)
+          (catch Throwable cause
+            (l/warn :hint "unable to close revoked websocket subscription channel"
+                    :subscription subscription-key
+                    :cause cause)))
+        (try
+          (mbus/purge! (::mbus/msgbus cfg) [ch])
+          (catch Throwable cause
+            (l/warn :hint "unable to purge revoked websocket subscription"
+                    :subscription subscription-key
+                    :cause cause)))
+        (finally
+          (swap! state (fn [current]
+                         (if (= ch (get-in current [subscription-key :channel]))
+                           (dissoc current subscription-key)
+                           current))))))))
+
+(defn- mark-delivery
+  [message scope]
+  (with-meta message (assoc (meta message) ::delivery scope)))
+
+(defn- delivery-authorized?
+  [cfg wsp message]
+  (let [{:keys [type team-id file-id]} (::delivery (meta message))
+        profile-id (::profile-id wsp)]
+    (case type
+      :team (and (teams/has-read-permissions? cfg profile-id team-id)
+                 (or (nil? (:file-id message))
+                     (files/has-read-permissions?
+                      cfg profile-id (:file-id message))))
+      :file (files/has-read-permissions? cfg profile-id file-id)
+      true)))
 
 ;; REPL HELPERS
 
@@ -121,15 +161,12 @@
     ;; channel (send them to the client).
     (swap! state assoc ::profile-subscription {:channel ch})
 
-    ;; HTTP middleware validates only the initial upgrade request; recheck the
-    ;; stored session before sending each message on this long-lived socket.
+    ;; Session and subscription authorization are rechecked at the final send
+    ;; boundary after any message has waited in the output queue.
     (sp/go-loop []
       (when-let [message (sp/take! ch)]
-        (if (valid-connection-session? cfg wsp)
-          (do
-            (sp/put! output-ch message)
-            (recur))
-          (close-invalid-session! wsp))))
+        (sp/put! output-ch (mark-delivery message {:type :profile}))
+        (recur)))
 
     ;; Subscribe to the profile topic on msgbus/redis
     (mbus/sub! msgbus :topic profile-id :chan ch)
@@ -147,21 +184,27 @@
               :profile-id profile-id
               :session-id session-id}]
 
-    ;; Close profile subscription if exists
-    (when-let [ch (:channel psub)]
-      (sp/close! ch)
-      (mbus/purge! msgbus [ch]))
+    ;; Teardown must run even after the session has expired or been revoked.
+    ;; Close each local channel before purging its message-bus subscription.
+    (try
+      (doseq [ch (keep :channel [psub tsub fsub])]
+        (try
+          (sp/close! ch)
+          (catch Throwable cause
+            (l/warn :hint "unable to close websocket subscription channel"
+                    :conn-id id
+                    :cause cause)))
+        (try
+          (mbus/purge! msgbus [ch])
+          (catch Throwable cause
+            (l/warn :hint "unable to purge websocket subscription"
+                    :conn-id id
+                    :cause cause))))
 
-    ;; Close team subscription if exists
-    (when-let [ch (:channel tsub)]
-      (sp/close! ch)
-      (mbus/purge! msgbus [ch]))
-
-    ;; Close file subscription if exists
-    (when-let [{:keys [topic channel]} fsub]
-      (sp/close! channel)
-      (mbus/purge! msgbus [channel])
-      (mbus/pub! msgbus :topic topic :message msg))))
+      (when-let [topic (:topic fsub)]
+        (mbus/pub! msgbus :topic topic :message msg))
+      (finally
+        (reset! state {})))))
 
 (defn- get-team-organization-id
   "Returns the id of the organization that owns `team-id`, or nil when
@@ -193,20 +236,30 @@
     ;; content. Team membership is not enough for Organization Projects, so
     ;; recheck any file-bearing message at the outbound boundary. Team and
     ;; Organization metadata messages without a file id keep their native
-    ;; Team subscription behavior.
+    ;; Team subscription behavior, but still require current Team membership.
     (sp/go-loop []
       (when-let [{:keys [file-id] :as message} (sp/take! channel)]
-        (if (valid-connection-session? cfg wsp)
-          (do
-            (let [allowed? (or (nil? file-id)
-                               (try
-                                 (boolean (files/has-read-permissions?
-                                           cfg profile-id file-id))
-                                 (catch Throwable _ false)))]
-              (when allowed?
-                (sp/put! output-ch message)))
-            (recur))
-          (close-invalid-session! wsp))))
+        (let [team-allowed? (try
+                              (boolean (teams/has-read-permissions?
+                                        cfg profile-id team-id))
+                              (catch Throwable _ false))
+              file-allowed? (or (nil? file-id)
+                                (try
+                                  (boolean (files/has-read-permissions?
+                                            cfg profile-id file-id))
+                                  (catch Throwable _ false)))]
+          (cond
+            (not team-allowed?)
+            (close-subscription! cfg wsp ::team-subscription)
+
+            file-allowed?
+            (do
+              (sp/put! output-ch
+                       (mark-delivery message {:type :team :team-id team-id}))
+              (recur))
+
+            :else
+            (recur)))))
     (mbus/sub! (::mbus/msgbus cfg) :topics topics :chan channel)
 
     (let [subs {:team-id team-id
@@ -239,35 +292,28 @@
       (mbus/purge! (::mbus/msgbus cfg) [ch]))
 
     ;; Check every delivery: a subscription created before a grant is revoked
-    ;; cannot continue receiving file messages from the shared bus.
+    ;; cannot continue receiving file messages from the shared bus. The
+    ;; queued-message send boundary checks again after output-channel delay.
     (sp/go-loop []
       (when-let [{:keys [type] :as message} (sp/take! fch)]
-        (if-not (valid-connection-session? cfg wsp)
-          (close-invalid-session! wsp)
-          (if (try
-                (boolean (files/has-read-permissions? cfg profile-id file-id))
-                (catch Throwable _ false))
-            (do
-              (sp/put! output-ch message)
-              (when (or (= :join-file type)
-                        (= :leave-file type)
-                        (= :disconnect type))
-                (let [message {:type :presence
-                               :file-id file-id
-                               :session-id session-id
-                               :profile-id profile-id}]
-                  (mbus/pub! (::mbus/msgbus cfg)
-                             :topic file-id
-                             :message message)))
-              (recur))
-            (do
-              (sp/close! fch)
-              (mbus/purge! (::mbus/msgbus cfg) [fch])
-              (swap! state (fn [current]
-                             (if (= fch (get-in current
-                                                [::file-subscription :channel]))
-                               (dissoc current ::file-subscription)
-                               current))))))))
+        (if (try
+              (boolean (files/has-read-permissions? cfg profile-id file-id))
+              (catch Throwable _ false))
+          (do
+            (sp/put! output-ch
+                     (mark-delivery message {:type :file :file-id file-id}))
+            (when (or (= :join-file type)
+                      (= :leave-file type)
+                      (= :disconnect type))
+              (let [message {:type :presence
+                             :file-id file-id
+                             :session-id session-id
+                             :profile-id profile-id}]
+                (mbus/pub! (::mbus/msgbus cfg)
+                           :topic file-id
+                           :message message)))
+            (recur))
+          (close-subscription! cfg wsp ::file-subscription))))
 
     ;; Subscribe to file topic
     (mbus/sub! (::mbus/msgbus cfg) :topic file-id :chan fch)
@@ -280,7 +326,9 @@
       (mbus/pub! (::mbus/msgbus cfg) :topic file-id :message message))))
 
 (defmethod handle-message :unsubscribe-file
-  [{:keys [::mbus/msgbus]} {:keys [::ws/id ::ws/state ::session-id ::profile-id]} {:keys [file-id] :as params}]
+  [{:keys [::mbus/msgbus] :as cfg}
+   {:keys [::ws/id ::ws/state ::session-id ::profile-id] :as wsp}
+   {:keys [file-id] :as params}]
   (l/trace :fn "handle-message" :event "unsubscribe-file" :file-id file-id :conn-id id)
 
   (let [subs    (::file-subscription @state)
@@ -291,9 +339,7 @@
 
     (when (= (:file-id subs) file-id)
       (mbus/pub! msgbus :topic file-id :message message)
-      (let [ch (:channel subs)]
-        (sp/close! ch)
-        (mbus/purge! msgbus [ch])))))
+      (close-subscription! cfg wsp ::file-subscription))))
 
 (defmethod handle-message :keepalive
   [_ _ _]
@@ -356,12 +402,31 @@
   (assoc message :profile-id profile-id :session-id session-id))
 
 (defn- on-snd-message
-  [{:keys [::mtx/metrics]} message]
-  (mtx/run! metrics
-            :id :websocket-messages-total
-            :labels send-labels
-            :inc 1)
-  message)
+  [{:keys [::mtx/metrics] :as cfg} wsp message]
+  (cond
+    (not (valid-connection-session? cfg wsp))
+    (do
+      (close-invalid-session! wsp)
+      ws/drop-message)
+
+    (not (try
+           (delivery-authorized? cfg wsp message)
+           (catch Throwable _ false)))
+    (do
+      (let [scope (::delivery (meta message))]
+        (case (:type scope)
+          :team (close-subscription! cfg wsp ::team-subscription)
+          :file (close-subscription! cfg wsp ::file-subscription)
+          nil))
+      ws/drop-message)
+
+    :else
+    (do
+      (mtx/run! metrics
+                :id :websocket-messages-total
+                :labels send-labels
+                :inc 1)
+      (with-meta message nil))))
 
 (defn- http-handler
   [cfg {:keys [params ::session/profile-id ::session/session] :as request}]
@@ -393,8 +458,14 @@
                                      ::ws/on-snd-message (partial on-snd-message cfg)
                                      ::ws/on-connect (partial on-connect cfg)
                                      ::ws/handler (fn [wsp message]
-                                                    (if (valid-connection-session? cfg wsp)
+                                                    (cond
+                                                      (= :close (:type message))
                                                       (handle-message cfg wsp message)
+
+                                                      (valid-connection-session? cfg wsp)
+                                                      (handle-message cfg wsp message)
+
+                                                      :else
                                                       (close-invalid-session! wsp)))
                                      ::profile-id profile-id
                                      ::session-id session-id

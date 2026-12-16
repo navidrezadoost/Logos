@@ -98,6 +98,8 @@
       (assoc-in [::db/pool ::db/uri] (u/uri db-uri))
       (assoc-in [::db/pool ::db/username] db-username)
       (assoc-in [::db/pool ::db/password] db-password)
+      (assoc-in [:app.storage.fs/backend :app.storage.fs/directory]
+                (str th/*test-storage-dir*))
       (assoc-in [::http/server ::http/port] http-port)
       (assoc-in [::http/server ::http/host] "127.0.0.1")
       (assoc-in [:app.rpc/methods :app.setup/templates] templates)
@@ -114,7 +116,6 @@
 
 (defn- init-runtime
   [next]
-  (fs/create-dir "/tmp/penpot")
   (with-redefs [cf/flags (flags/parse flags/default export-flags)
                 app.common.features/get-enabled-features
                 (fn [& _] app.common.features/supported-features)]
@@ -333,18 +334,18 @@
         root-org (get-in (rpc client-a cookie-a "create-logos-organization"
                               {:name "Root Org" :description nil}) [:data :id])
         root-project (get-in (rpc client-a cookie-a "create-logos-organization-project"
-                                   {:organization-id root-org :team-id team-id
-                                    :name "Root Project"}) [:data :id])
+                                  {:organization-id root-org :team-id team-id
+                                   :name "Root Project"}) [:data :id])
         root-file (get-in (rpc client-a cookie-a "create-file"
-                              {:project-id root-project :name "root-file"}) [:data :id])
+                               {:project-id root-project :name "root-file"}) [:data :id])
 
         lib-org (get-in (rpc client-a cookie-a "create-logos-organization"
-                              {:name "Library Org" :description nil}) [:data :id])
+                             {:name "Library Org" :description nil}) [:data :id])
         lib-project (get-in (rpc client-a cookie-a "create-logos-organization-project"
-                                   {:organization-id lib-org :team-id team-id
-                                    :name "Library Project"}) [:data :id])
+                                 {:organization-id lib-org :team-id team-id
+                                  :name "Library Project"}) [:data :id])
         lib-file (get-in (rpc client-a cookie-a "create-file"
-                             {:project-id lib-project :name "library-file"}) [:data :id])]
+                              {:project-id lib-project :name "library-file"}) [:data :id])]
 
     ;; Cross-domain link: the root file follows an edge into a library that
     ;; lives in a different Organization Project.

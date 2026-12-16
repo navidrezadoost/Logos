@@ -13,10 +13,10 @@
 
 (t/deftest check-media-type
   (t/testing "allowed mtype passes through"
-    (let [upload {:filename "a.png" :size 1 :path (fs/path "/tmp/penpot/a.png") :mtype "image/png"}]
+    (let [upload {:filename "a.png" :size 1 :path (th/test-storage-path "a.png") :mtype "image/png"}]
       (t/is (= upload (media.v/check-media-type upload)))))
   (t/testing "disallowed mtype is rejected"
-    (let [upload {:filename "a.txt" :size 1 :path (fs/path "/tmp/penpot/a.txt") :mtype "text/plain"}
+    (let [upload {:filename "a.txt" :size 1 :path (th/test-storage-path "a.txt") :mtype "text/plain"}
           error  (try (media.v/check-media-type upload) nil
                       (catch clojure.lang.ExceptionInfo e e))]
       (t/is (some? error))
@@ -25,10 +25,10 @@
 
 (t/deftest check-media-size
   (t/testing "small file passes through"
-    (let [upload {:filename "a.png" :size 1 :path (fs/path "/tmp/penpot/a.png") :mtype "image/png"}]
+    (let [upload {:filename "a.png" :size 1 :path (th/test-storage-path "a.png") :mtype "image/png"}]
       (t/is (= upload (media.v/check-media-size upload)))))
   (t/testing "oversized file is rejected"
-    (let [upload {:filename "a.png" :size (* 1024 1024 31) :path (fs/path "/tmp/penpot/a.png") :mtype "image/png"}
+    (let [upload {:filename "a.png" :size (* 1024 1024 31) :path (th/test-storage-path "a.png") :mtype "image/png"}
           error  (try (media.v/check-media-size upload) nil
                       (catch clojure.lang.ExceptionInfo e e))]
       (t/is (some? error))
@@ -37,10 +37,10 @@
 
 (t/deftest check-font-size
   (t/testing "small font passes through"
-    (let [upload {:filename "a.ttf" :size 1 :path (fs/path "/tmp/penpot/a.ttf") :mtype "font/ttf"}]
+    (let [upload {:filename "a.ttf" :size 1 :path (th/test-storage-path "a.ttf") :mtype "font/ttf"}]
       (t/is (= upload (media.v/check-font-size upload)))))
   (t/testing "oversized font is rejected"
-    (let [upload {:filename "a.ttf" :size (* 1024 1024 31) :path (fs/path "/tmp/penpot/a.ttf") :mtype "font/ttf"}
+    (let [upload {:filename "a.ttf" :size (* 1024 1024 31) :path (th/test-storage-path "a.ttf") :mtype "font/ttf"}
           error  (try (media.v/check-font-size upload) nil
                       (catch clojure.lang.ExceptionInfo e e))]
       (t/is (some? error))
@@ -48,7 +48,7 @@
       (t/is (th/ex-of-code? error :font-max-file-size-reached)))))
 
 (t/deftest check-upload-path
-  (t/testing "tempfile under /tmp/penpot passes through"
+  (t/testing "tempfile under the run-owned upload root passes through"
     (let [path   (th/tempfile "backend_tests/test_files/sample.jpg")
           upload {:filename "sample.jpg" :size 7923 :path path :mtype "image/jpeg"}]
       (t/is (= upload (media.v/check-upload-path upload)))))
@@ -60,7 +60,7 @@
       (t/is (th/ex-of-type? error :validation))
       (t/is (th/ex-of-code? error :params-validation))))
   (t/testing "missing file is rejected"
-    (let [upload {:filename "x.png" :size 1 :path (fs/path "/tmp/penpot/no-such-file-12345.png") :mtype "image/png"}
+    (let [upload {:filename "x.png" :size 1 :path (th/test-storage-path "no-such-file-12345.png") :mtype "image/png"}
           error  (try (media.v/check-upload-path upload) nil
                       (catch clojure.lang.ExceptionInfo e e))]
       (t/is (some? error))

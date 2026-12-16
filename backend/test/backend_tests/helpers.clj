@@ -35,6 +35,7 @@
    [app.rpc.commands.projects :as projects]
    [app.rpc.commands.teams :as teams]
    [app.rpc.helpers :as rph]
+   [app.storage.tmp :as storage.tmp]
    [app.util.blob :as blob]
    [app.util.services :as sv]
    [app.worker :as wrk]
@@ -56,11 +57,129 @@
   (:import
    java.io.PipedInputStream
    java.io.PipedOutputStream
+   [java.nio.file Files LinkOption Path SimpleFileVisitor FileVisitResult]
+   [java.nio.file.attribute FileAttribute]
    java.util.UUID
    org.postgresql.ds.PGSimpleDataSource))
 
 (def ^:dynamic *system* nil)
 (def ^:dynamic *pool* nil)
+
+(defn- path-is-directory?
+  [^Path path]
+  (Files/isDirectory path (into-array LinkOption [LinkOption/NOFOLLOW_LINKS])))
+
+(defn- path-is-symlink?
+  [^Path path]
+  (Files/isSymbolicLink path))
+
+(declare ^:dynamic *test-storage-dir*)
+(declare ^:dynamic *test-storage-parent*)
+
+(defn- validate-storage-root!
+  [storage-dir storage-parent]
+  (let [root   (.normalize (.toAbsolutePath ^Path (fs/path storage-dir)))
+        parent (.normalize (.toAbsolutePath ^Path (fs/path storage-parent)))]
+    (when (or (path-is-symlink? root)
+              (not (path-is-directory? root))
+              (path-is-symlink? parent)
+              (not (path-is-directory? parent))
+              (not= parent (.getParent root))
+              (not= root (.toRealPath root (make-array LinkOption 0)))
+              (not= parent (.toRealPath parent (make-array LinkOption 0))))
+      (throw (ex-info "Refusing an unsafe test storage path"
+                      {:storage-dir (str root)})))
+    root))
+
+(defn- delete-owned-path!
+  [^Path path]
+  (Files/walkFileTree
+   path
+   (proxy [SimpleFileVisitor] []
+     (visitFile [file _attrs]
+       (Files/delete ^Path file)
+       FileVisitResult/CONTINUE)
+     (postVisitDirectory [dir cause]
+       (when cause
+         (throw cause))
+       (Files/delete ^Path dir)
+       FileVisitResult/CONTINUE)))
+  nil)
+
+(defn clear-test-storage!
+  "Remove entries below an exact, run-owned test storage directory.
+  Directory symlinks are deleted as links and their targets are not walked."
+  []
+  (let [root (validate-storage-root! *test-storage-dir* *test-storage-parent*)]
+    (with-open [entries (Files/newDirectoryStream root)]
+      (doseq [^Path entry entries]
+        (when-not (= root (.getParent (.normalize entry)))
+          (throw (ex-info "Refusing an unexpected test storage entry"
+                          {:entry (str entry)})))
+        (delete-owned-path! entry)))))
+
+(defn- create-test-storage-root!
+  [storage-parent]
+  (let [parent (fs/path storage-parent)]
+    (when (path-is-symlink? parent)
+      (throw (ex-info "Refusing a symlinked test storage parent"
+                      {:storage-parent (str parent)})))
+    (Files/createDirectories parent (make-array FileAttribute 0))
+    (when (or (path-is-symlink? parent)
+              (not (path-is-directory? parent)))
+      (throw (ex-info "Invalid test storage parent"
+                      {:storage-parent (str parent)})))
+    (let [real-parent (.toRealPath ^Path parent (make-array LinkOption 0))
+          root        (Files/createTempDirectory real-parent
+                                                 "penpot-test-"
+                                                 (make-array FileAttribute 0))]
+      (validate-storage-root! root real-parent))))
+
+(defn- ensure-test-storage-parent!
+  []
+  (let [parent (fs/path "/tmp/undertow")]
+    (when (path-is-symlink? parent)
+      (throw (ex-info "Refusing a symlinked test storage parent"
+                      {:storage-parent (str parent)})))
+    (Files/createDirectories parent (make-array FileAttribute 0))
+    (when (or (path-is-symlink? parent)
+              (not (path-is-directory? parent)))
+      (throw (ex-info "Invalid test storage parent"
+                      {:storage-parent (str parent)})))
+    (.toRealPath ^Path parent (make-array LinkOption 0))))
+
+(def ^:dynamic *test-storage-parent*
+  (ensure-test-storage-parent!))
+
+(def ^:dynamic *test-storage-dir*
+  (create-test-storage-root! *test-storage-parent*))
+
+(defonce ^:private test-storage-cleanup-hook
+  (let [hook (Thread.
+              (fn []
+                (try
+                  (let [root (validate-storage-root! *test-storage-dir*
+                                                     *test-storage-parent*)]
+                    (clear-test-storage!)
+                    (Files/delete root))
+                  (catch Throwable _cause
+                    nil)))
+              "penpot-test-storage-cleanup")]
+    (.addShutdownHook (Runtime/getRuntime) hook)
+    hook))
+
+(defn test-storage-path
+  [child]
+  (fs/path *test-storage-dir* child))
+
+(defn create-tempfile
+  [& {:keys [prefix suffix]}]
+  (validate-storage-root! *test-storage-dir* *test-storage-parent*)
+  (apply fs/create-tempfile
+         (mapcat identity
+                 (cond-> {:dir *test-storage-dir*}
+                   prefix (assoc :prefix prefix)
+                   suffix (assoc :suffix suffix)))))
 
 ;; Fallback values used when no PENPOT_TEST_* env vars are set (e.g. CI sets
 ;; them explicitly, see .github/workflows/tests-backend.yml). Inside the
@@ -102,51 +221,58 @@
                    app.common.features/get-enabled-features
                    (fn [& _] app.common.features/supported-features)]
        (cf/validate! :exit-on-error? false)
-       (fs/create-dir "/tmp/penpot")
+       (validate-storage-root! *test-storage-dir* *test-storage-parent*)
        (next)))))
 
 (defn init-system
   [next]
-  (let [templates [{:id "test"
-                    :name "test"
-                    :file-uri "test"
-                    :thumbnail-uri "test"
-                    :path (-> "backend_tests/test_files/template.penpot" io/resource fs/path)}]
-        system (-> (merge main/system-config main/worker-config)
-                   (assoc-in [:app.redis/client :app.redis/uri] (:redis-uri config))
-                   (assoc-in [::db/pool ::db/uri] (:database-uri config))
-                   (assoc-in [::db/pool ::db/username] (:database-username config))
-                   (assoc-in [::db/pool ::db/password] (:database-password config))
-                   (assoc-in [:app.rpc/methods :app.setup/templates] templates)
-                   (assoc-in [:app.rpc/methods :app.setup/templates] templates)
-                   (update :app.rpc/rlimit assoc
-                           :app.loggers.mattermost/reporter nil
-                           :app.loggers.database/reporter nil)
-                   (update :app.rpc/methods assoc
-                           :app.setup/templates templates
-                           :app.loggers.mattermost/reporter nil
-                           :app.loggers.database/reporter nil)
-                   (dissoc :app.srepl/server
-                           :app.http/server
-                           :app.http/route
-                           :app.setup/templates
-                           :app.http.oauth/handler
-                           :app.notifications/handler
-                           :app.loggers.mattermost/reporter
-                           :app.loggers.database/reporter
-                           :app.loggers.metrics/reporter
-                           :app.worker/cron
-                           :app.worker/dispatcher
-                           [:app.main/default :app.worker/runner]
-                           [:app.main/webhook :app.worker/runner]))
-        _      (ig/load-namespaces system)
-        system (-> (ig/expand system) (ig/init))]
-    (try
-      (binding [*system* system
-                *pool*   (:app.db/pool system)]
-        (next))
-      (finally
-        (ig/halt! system)))))
+  (let [tmp-dir     (str (test-storage-path "tmp"))
+        object-dir  (str (test-storage-path "objects"))]
+    (fs/create-dir tmp-dir)
+    (fs/create-dir object-dir)
+    (with-redefs [storage.tmp/default-tmp-dir tmp-dir]
+      (let [templates [{:id "test"
+                        :name "test"
+                        :file-uri "test"
+                        :thumbnail-uri "test"
+                        :path (-> "backend_tests/test_files/template.penpot" io/resource fs/path)}]
+            system (-> (merge main/system-config main/worker-config)
+                       (assoc-in [:app.redis/client :app.redis/uri] (:redis-uri config))
+                       (assoc-in [::db/pool ::db/uri] (:database-uri config))
+                       (assoc-in [::db/pool ::db/username] (:database-username config))
+                       (assoc-in [::db/pool ::db/password] (:database-password config))
+                       (assoc-in [:app.storage.fs/backend :app.storage.fs/directory]
+                                 object-dir)
+                       (assoc-in [:app.rpc/methods :app.setup/templates] templates)
+                       (assoc-in [:app.rpc/methods :app.setup/templates] templates)
+                       (update :app.rpc/rlimit assoc
+                               :app.loggers.mattermost/reporter nil
+                               :app.loggers.database/reporter nil)
+                       (update :app.rpc/methods assoc
+                               :app.setup/templates templates
+                               :app.loggers.mattermost/reporter nil
+                               :app.loggers.database/reporter nil)
+                       (dissoc :app.srepl/server
+                               :app.http/server
+                               :app.http/route
+                               :app.setup/templates
+                               :app.http.oauth/handler
+                               :app.notifications/handler
+                               :app.loggers.mattermost/reporter
+                               :app.loggers.database/reporter
+                               :app.loggers.metrics/reporter
+                               :app.worker/cron
+                               :app.worker/dispatcher
+                               [:app.main/default :app.worker/runner]
+                               [:app.main/webhook :app.worker/runner]))
+            _      (ig/load-namespaces system)
+            system (-> (ig/expand system) (ig/init))]
+        (try
+          (binding [*system* system
+                    *pool*   (:app.db/pool system)]
+            (next))
+          (finally
+            (ig/halt! system)))))))
 
 (def state-init
   (t/compose-fixtures init-config init-system))
@@ -168,11 +294,15 @@
 
 (defn clean-storage
   [next]
-  (let [path (fs/path "/tmp/penpot")]
-    (when (fs/exists? path)
-      (fs/delete (fs/path "/tmp/penpot")))
-    (fs/create-dir "/tmp/penpot")
-    (next)))
+  (clear-test-storage!)
+  (fs/create-dir (test-storage-path "tmp"))
+  (fs/create-dir (test-storage-path "objects"))
+  (try
+    (next)
+    (finally
+      (clear-test-storage!)
+      (fs/create-dir (test-storage-path "tmp"))
+      (fs/create-dir (test-storage-path "objects")))))
 
 (defn serial
   [& funcs]
@@ -681,18 +811,17 @@
 (defn tempfile
   [source]
   (let [rsc (io/resource source)
-        tmp (fs/create-tempfile :dir "/tmp/penpot" :prefix "test-")]
+        tmp (create-tempfile :prefix "test-")]
     (io/copy (io/file rsc)
              (io/file tmp))
     tmp))
 
 (defmacro with-temp-file
   "Evaluate `body` with `sym` bound to the path of a temporary file that
-   holds `content`. The file is created under /tmp/penpot, one of the two
-   places the upload validation accepts (/tmp/undertow is the other one),
-   and it is deleted when the body ends, also when it throws."
+   holds `content`. The file is created under the run-owned test storage
+   directory and deleted when the body ends, including when it throws."
   [[sym content] & body]
-  `(let [path# (fs/create-tempfile :dir "/tmp/penpot" :prefix "penpot-test-")]
+  `(let [path# (create-tempfile :prefix "penpot-test-")]
      (try
        (spit (str path#) ~content :encoding "UTF-8")
        (let [~sym path#]
