@@ -1,6 +1,8 @@
 # STAB-003 Native PNG Export Recovery — investigation record
 
-Status: investigation complete, no product source change made.
+Status: investigation complete for the historical renderer failure. The
+authentication observations below were made before PR #122 and are superseded
+by the current legacy-handler authentication boundary.
 Base: `7bc873b9330e82ee9386018261b415b4726925ea` (Merge origin/development into
 `deepseek_develop`, tree `7f5be6c0…`), branch `deepseek_develop`.
 Corrected by STAB-003-R2: the authorization statement, accel-redirect security
@@ -242,54 +244,66 @@ Harness assertions versus application behavior:
   correct multi-selection result, and this task did not verify multi-selection
   behavior.
 
-Negative-authorization results, as observed on the historical baseline
-(candidate before EXPORT-AUTH-001):
+Historical pre-PR-#122 authorization observations (candidate before
+EXPORT-AUTH-001):
 
 - Another authenticated user: `get-file` and `get-page` on the owner's file →
   404; render page as that user → `get-page` 404, no `#screenshot-*` element;
   export request with that user's session cookie and the owner's
-  `:profile-id` in the body → job ends in `error` (with `:wait true`, HTTP 500
-  locator timeout); fetching the owner's exported tempfile asset as that user
-  → 404; without authentication → 401.
+  `:profile-id` in the body → the session id replaces the body id, then the job
+  ends in `error` after `get-page` rejects the file (with `:wait true`, HTTP
+  500 locator timeout); fetching the owner's exported tempfile asset as that
+  user → 404.
 - Anonymous legacy `POST /api/export` with the owner's `:profile-id` in the
   body: `:wait true` → 400 (`render-params`: `:token nil`); `:wait false` →
   200 with a resource handle, then the job ends `state="error"` with the same
   spec assertion; no PNG uploaded or delivered. `POST /api/export/jobs` without
   a session → 401 `authentication-required`.
 
-The observations above mix two different things, and the record must keep
-them apart:
+These observations are not evidence of correct request-boundary authorization.
+On the tested pre-PR-#122 source, the authenticated cross-profile request
+created a job under the session profile before backend resource authorization
+failed. The anonymous legacy request used the caller-supplied profile id;
+`:wait false` returned a resource handle after job creation. The later render
+failures prevented export results, but happened after job creation. The run
+did not capture notification routing or verify worker acquisition. A failed
+render must not be treated as an authorization denial.
 
-- Historical successful browser-bitmap PNG export: the owner's own session
-  produced the valid 347×350 PNG from the workspace UI. This was observed
-  once in this runtime and has not yet been independently reproduced by the
-  reviewer.
-- Observed denial of unauthorized artifact retrieval: the second user and
-  anonymous requests were denied (404/401) for file, page, render and tempfile
-  asset access.
-- Historical legacy-handler identity attribution defect: on the baseline at
-  this evidence, the legacy `POST /api/export` handler took `:profile-id` from
-  the request body and attributed the job to that value. The anonymous body
-  call above returned 200 and created a job (which then failed on `:token nil`),
-  so the endpoint accepted a caller-supplied identity rather than a session
-  identity. That is the defect EXPORT-AUTH-001 corrects.
-- Subsequent source correction in PR #122: the legacy handler now requires a
-  resolved session (`require-profile-id`) and replaces the body identity with
-  the session identity (`bind-legacy-export-profile-id`); the job endpoints
-  also take ownership from the session (`check-owner!`). That change was
-  reviewed as EXPORT-AUTH-001 against candidate
-  `5712e1a6d5504aba711694dea24b6892bf186d2f` and is now on development
-  (`62f8a72f`, `1f100479`).
-- Outstanding post-fix runtime acceptance: the corrected native export flow
-  (legacy and job endpoints, including anonymous share-link behavior) has not
-  yet been exercised end to end in a runtime after the correction. That
-  acceptance remains open.
+PR #122 (`62f8a72ff3a8afa7573b4a0a769ef831f60ad7c3`) changes the current
+legacy handler to require a resolved session profile before calling
+`export/export!`, then replaces the body profile id with that session id. At
+source level, missing, invalid, expired, or unresolved sessions therefore
+cannot enter the export preparation/job path. The current handler behavior has
+not yet received the runtime security acceptance described in
+EXPORT-AUTH-001-R2; source inspection alone is not that acceptance.
 
-Authorization is therefore not simply "enforced and untouched": enforcement
-on the legacy path depended on a caller-supplied `:profile-id` at the time of
-this evidence and was corrected afterwards by EXPORT-AUTH-001. Do not read the
-historical results above as the expected behavior of the corrected
-implementation.
+The pre-fix authenticated cross-profile request was denied later by resource
+authorization, but that result does not replace the request-identity binding
+check. The current identity binding and downstream resource checks are
+separate controls and require separate regression evidence.
+
+## Share-link export compatibility
+
+The frontend viewer export path carries `share-id` into the export request
+(`frontend/src/app/main/ui/inspect/exports.cljs` and
+`frontend/src/app/main/data/exports/assets.cljs`). The exporter shape schema
+accepts that id, and backend `get-page` passes it to file-read authorization.
+The current legacy handler also preserves it for authenticated sessions.
+
+The current handler requires a non-anonymous session profile before starting
+any legacy export. Therefore an anonymous share-link request is rejected at
+the exporter boundary even when its request includes `share-id`. Source review
+cannot establish whether anonymous export is an intended product capability
+or whether the viewer should require login for export. No guest exception or
+new guest capability was added. The Product Owner must decide whether
+anonymous share-link export is supported before that compatibility question
+can be closed. Runtime behavior for this path remains unverified.
+
+The historical browser run also produced a valid 347×350 PNG for the owner's
+own session. That result was observed once and was not independently repeated.
+The second user and anonymous requests were denied artifact retrieval (404/401)
+for file, page, render and tempfile access. Those later denials do not change
+the legacy handler's earlier body-profile attribution defect described above.
 
 ## Exporter test suite
 
