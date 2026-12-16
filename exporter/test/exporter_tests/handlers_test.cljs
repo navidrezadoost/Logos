@@ -69,6 +69,28 @@
                      (t/is false (str "handler test failed: " error))
                      (done)))))))
 
+(t/deftest authentication-precedes-legacy-parameter-validation
+  (t/async done
+    (let [export-calls (atom 0)
+          handler      (handlers/create-handler
+                        (fn [_] (p/rejected (authentication-error)))
+                        (fn [_ _]
+                          (swap! export-calls inc)
+                          (p/resolved nil)))
+          exchange     {:request/auth-token "invalid-session"
+                        :request/params {:cmd :unsupported}}]
+      (-> (handler exchange)
+          (p/then (fn [response]
+                    (t/is false (str "Expected authentication rejection: " response))
+                    (done)))
+          (p/catch (fn [error]
+                     (let [response (handlers/on-error error exchange)
+                           body     (transit/decode (:response/body response))]
+                       (t/is (= 401 (:response/status response)))
+                       (t/is (= :authentication-required (:code body)))
+                       (t/is (zero? @export-calls))
+                       (done))))))))
+
 (t/deftest authenticated-profile-replaces-the-request-profile
   (t/async done
     (let [authenticated-profile (uuid/next)

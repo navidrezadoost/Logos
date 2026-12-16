@@ -24,6 +24,12 @@
 
 (enable-console-print!)
 
+(defonce ^:private unhandled-rejections (atom []))
+
+(.on js/process "unhandledRejection"
+     (fn [reason _promise]
+       (swap! unhandled-rejections conj reason)))
+
 (def test-namespaces
   ['exporter-tests.export-artifact-test
    'exporter-tests.auth-test
@@ -46,7 +52,16 @@
 
 (defmethod t/report [:cljs.test/default :end-run-tests]
   [result]
-  (.exit js/process (if (cljs.test/successful? result) 0 1)))
+  ;; Let Node report pending unhandled rejections before exiting. Otherwise a
+  ;; rejection can abort the runner before cljs.test prints its full summary.
+  (js/setTimeout
+   (fn []
+     (let [unhandled @unhandled-rejections
+           successful? (and (cljs.test/successful? result) (empty? unhandled))]
+       (doseq [reason unhandled]
+         (js/console.error "Unhandled promise rejection in exporter tests:" reason))
+       (.exit js/process (if successful? 0 1))))
+   0))
 
 (def ^:private log-levels
   #{:trace :debug :info :warn :error})

@@ -88,21 +88,22 @@
   "Build the legacy export handler from its session and export boundaries."
   [require-profile-id export!]
   (fn [{:keys [:request/params :request/auth-token] :as exchange}]
-    (let [{:keys [cmd wait] :as params} (export/conform-params params)]
-      (l/debug :hint "process-request" :cmd cmd)
-      (->> (require-profile-id auth-token)
-           (p/mcat (fn [profile-id]
-                     (export! auth-token
-                              (auth/bind-legacy-export-profile-id params profile-id))))
-           (p/mcat (fn [{:keys [resource pending]}]
-                     (if wait
-                       (p/fmap (fn [resource]
-                                 (assoc exchange :response/body resource))
-                               pending)
-                       (do
-                         (p/merr (constantly nil) pending)
-                         (p/resolved
-                          (assoc exchange :response/body (dissoc resource :path)))))))))))
+    (->> (require-profile-id auth-token)
+         (p/mcat (fn [profile-id]
+                   (let [{:keys [cmd wait] :as params} (export/conform-params params)]
+                     (l/debug :hint "process-request" :cmd cmd)
+                     (->> (export! auth-token
+                                   (auth/bind-legacy-export-profile-id params profile-id))
+                          (p/fmap #(assoc % ::wait wait))))))
+         (p/mcat (fn [{:keys [resource pending] :as result}]
+                   (if (::wait result)
+                     (p/fmap (fn [resource]
+                               (assoc exchange :response/body resource))
+                             pending)
+                     (do
+                       (p/merr (constantly nil) pending)
+                       (p/resolved
+                        (assoc exchange :response/body (dissoc resource :path))))))))))
 
 (def handler
   "The original `POST /api/export` entry point used by the browser backend.
