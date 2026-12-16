@@ -160,15 +160,17 @@
   {:once (apply merge (keep :once fixtures))
    :each (apply merge (keep :each fixtures))})
 
-(defn- observe-rejection
-  [value]
-  (when (and (some? value) (fn? (.-then value)))
-    (.then value
-           (fn [_] nil)
-           (fn [reason]
-             (swap! unhandled-rejections conj reason)
-             nil)))
-  value)
+(defn- report-uncaught
+  "Reports `reason` as an `:error` in the running test.
+
+  `cljs.test` counts one `:error` for a test body that throws synchronously
+  (see `test-var-block*`). A rejecting async body is the same failure, so it
+  should print the same way and make `cljs.test/successful?` fail."
+  [reason]
+  (t/report {:type :error
+             :message "Uncaught exception, not in assertion."
+             :expected nil
+             :actual reason}))
 
 (defn- observe-async-test
   "Wraps an `IAsyncTest` so the promise its body returns is observed.
@@ -176,16 +178,43 @@
   `cljs.test/run-block` invokes an `IAsyncTest` and drops the value the
   invocation returns. The `t/async` macro compiles to an `async` function, so
   that value is a promise. When a test body throws, the promise rejects with
-  no handler and Node aborts the run before the summary prints. The wrapper
-  forwards the invocation and attaches a handler that records the reason.
-  The runner then fails the run because `unhandled-rejections` is non-empty."
+  no handler, `done` is never called, the remaining tests never run, and
+  Node aborts the run before `cljs.test` prints its summary.
+
+  The wrapper forwards the invocation and attaches a handler to the returned
+  promise. On rejection it reports the reason as a test error and calls
+  `done`, so the run continues to the summary and exits 1 because the error
+  is counted. The wrapper returns the original promise."
   [value]
   (if (and (some? value) (t/async? value))
     (let [proxy (js/Object.create value)]
       (set! (.-cljs$core$IFn$_invoke$arity$1 proxy)
             (fn [done]
-              (observe-rejection
-               (.call (.-cljs$core$IFn$_invoke$arity$1 value) value done))))
+              (let [finished? (volatile! false)
+                    result (.call (.-cljs$core$IFn$_invoke$arity$1 value)
+                                  value
+                                  (fn []
+                                    (vreset! finished? true)
+                                    (done)))]
+                (when (and (some? result) (fn? (.-then result)))
+                  (.then result
+                         (fn [_] nil)
+                         (fn [e]
+                           (if-not @finished?
+                             ;; The continuation, the remaining tests and the
+                             ;; summary all wait on `done`. Report the error
+                             ;; and call `done` so the run finishes with the
+                             ;; error counted.
+                             (do
+                               (report-uncaught e)
+                               (vreset! finished? true)
+                               (done))
+                             ;; `done` already ran and the summary may already
+                             ;; be printed. Record the reason so the
+                             ;; `:end-run-tests` timer still exits 1.
+                             (swap! unhandled-rejections conj e))
+                           nil)))
+                result)))
       proxy)
     value))
 
