@@ -36,6 +36,17 @@ Threat model (summary):
       registry disagrees with itself.
   T6  Metadata is malformed, conflicting, duplicated or unsupported.
   T7  The artifact is replaced between verification and consumption.
+  T8  An intermediate directory on the path is replaced between the
+      containment check and the open (P0-050-R2, CR-G02).
+  T9  Malformed Unicode / undecodable registry input (P0-050-R2, CR-G03).
+
+  T8 is addressed by anchoring the walk on a descriptor for the authorized
+  root and opening each component relative to the previous descriptor with
+  O_NOFOLLOW. A directory replaced after the check cannot redirect the open:
+  the descriptor for that directory is already open and the next step uses
+  it, not a fresh path lookup. This is NOT a claim of complete TOCTOU
+  protection: it protects the verification walk itself, not a consumer that
+  reopens the path later.
 
   T7 is explicitly NOT fully mitigated: the guard verifies the file it opens
   once and reports its digest. A caller that consumes the artifact later must
@@ -65,6 +76,7 @@ Exit codes: 0 verified; 1 rejected (verification failure); 2 usage error.
 """
 
 import argparse
+import errno
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -118,6 +130,8 @@ ERROR_UNREADABLE = "guard_unreadable"
 ERROR_MISSING_ROOT = "guard_missing_root"
 ERROR_MISSING_PATH = "guard_missing_path"
 ERROR_ROOT_INVALID = "guard_root_invalid"
+ERROR_UNSUPPORTED_PLATFORM = "guard_unsupported_platform"
+ERROR_INVALID_PATH_ENCODING = "guard_invalid_path_encoding"
 
 # The only classification for which an artifact is claimed to be verified.
 VERIFIED = "verified"
@@ -152,6 +166,32 @@ class GuardError(Exception):
                 "field": self.field,
             }
         }
+
+
+# --------------------------------------------------------------------------
+# Unicode / encoding safety (CR-G03)
+# --------------------------------------------------------------------------
+
+def _has_surrogate(text):
+    """Return True when a string contains a lone surrogate code point.
+
+    A JSON text can smuggle a lone surrogate escape (for example "a\\ud800b")
+    into a Python string. Such a string is not encodable to UTF-8, so a later
+    os.stat()/os.open() call would raise UnicodeEncodeError and escape as an
+    uncontrolled traceback. Rejecting it up-front keeps the failure
+    deterministic and machine-readable.
+    """
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+
+
+def _reject_surrogates(text, field):
+    """Fail closed when a path or key contains a lone surrogate."""
+    if _has_surrogate(text):
+        raise GuardError(
+            ERROR_INVALID_PATH_ENCODING,
+            "path contains a lone surrogate and cannot be encoded",
+            field=field,
+        )
 
 
 # --------------------------------------------------------------------------
@@ -259,6 +299,7 @@ def validate_expected_digests(expected):
                 "expected digest key must not contain a NUL character",
                 field=raw_key,
             )
+        _reject_surrogates(raw_key, raw_key)
         validated[raw_key] = parse_expected_digest(raw_value, field=raw_key)
     return validated
 
@@ -309,6 +350,7 @@ def _validate_root(artifact_root):
             "authorized artifact root must not contain a NUL character",
             field="artifact_root",
         )
+    _reject_surrogates(artifact_root, "artifact_root")
     if not os.path.isabs(artifact_root):
         raise GuardError(
             ERROR_ROOT_INVALID,
@@ -350,6 +392,7 @@ def _normalize_artifact_path(resolved_path):
             "artifact path is null; a missing artifact has no verifiable path",
             field="resolved_path",
         )
+    _reject_surrogates(resolved_path, "resolved_path")
     if os.path.isabs(resolved_path):
         raise GuardError(
             ERROR_OUTSIDE_ROOT,
@@ -381,142 +424,273 @@ def _normalize_artifact_path(resolved_path):
     return resolved_path
 
 
-def _path_uses_symlink(root_real, relative_path):
-    """Return True when any component of the path is a symlink.
+# --------------------------------------------------------------------------
+# Descriptor-anchored containment (CR-G02)
+# --------------------------------------------------------------------------
+#
+# The previous implementation resolved the candidate path with realpath() and
+# then opened it by path. A mutable intermediate directory could be replaced
+# between the containment decision and the open, so the file actually hashed
+# was not necessarily the file that was checked. O_NOFOLLOW on the final
+# component does not protect intermediate components.
+#
+# The strategy below anchors the whole walk on a descriptor for the authorized
+# root and opens each path component relative to the previous descriptor with
+# O_NOFOLLOW. No component is ever re-resolved by path after the walk starts,
+# so replacing a directory cannot redirect the walk: the descriptor for that
+# directory has already been opened and the next step uses it.
 
-    Walks the components from the root so a symlinked intermediate directory
-    or a symlinked final component is detected, not just a single islink()
-    on the full path (which follows the earlier symlinks).
+# Conservative policy (allowed by the remediation): a symlink anywhere on the
+# artifact path is rejected outright. A path component that is a symlink is
+# reported as a symlink escape even when it would resolve inside the root.
+# This avoids having to re-validate a symlink target after resolution.
+_REQUIRED_FS_PRIMITIVES = (
+    "O_DIRECTORY",
+    "O_NOFOLLOW",
+)
+
+_DIR_FLAGS = (
+    os.O_RDONLY
+    | os.O_DIRECTORY
+    | os.O_NOFOLLOW
+    | getattr(os, "O_CLOEXEC", 0)
+)
+
+
+def _require_supported_platform():
+    """Fail closed when the platform lacks the primitives used here.
+
+    Directory-relative open, O_DIRECTORY and O_NOFOLLOW are required. If any
+    is missing, containment cannot be guaranteed, so verification refuses to
+    run rather than silently falling back to a path-based check.
     """
-    current = root_real
-    for part in relative_path.split("/"):
-        current = os.path.join(current, part)
-        try:
-            if os.path.islink(current):
-                return True
-        except OSError:
-            return False
-    return False
+    missing = [
+        name for name in _REQUIRED_FS_PRIMITIVES if not hasattr(os, name)
+    ]
+    if missing:
+        raise GuardError(
+            ERROR_UNSUPPORTED_PLATFORM,
+            "platform lacks required filesystem primitives: %s"
+            % (", ".join(missing),),
+            field=None,
+        )
+    dir_fd_supported = getattr(os, "supports_dir_fd", None)
+    if not dir_fd_supported or os.open not in dir_fd_supported:
+        raise GuardError(
+            ERROR_UNSUPPORTED_PLATFORM,
+            "platform lacks directory-relative open (dir_fd support)",
+            field=None,
+        )
 
 
-def _contained_real_path(root_real, relative_path):
-    """Resolve the artifact path and prove it stays inside the root.
+def _open_root_directory(root_real):
+    """Open the authorized root as a directory descriptor.
 
-    Every symlink along the path is resolved. A path that resolves outside the
-    authorized root (including via a symlink at any component) is rejected with
-    a distinct symlink-escape code when a symlink was involved.
+    The root descriptor is the anchor for the entire walk. It is opened with
+    O_DIRECTORY | O_NOFOLLOW so the root itself cannot be a symlink at the
+    moment of the walk (the configured root is realpath-resolved once, at the
+    trust boundary, before this call).
     """
-    candidate = os.path.join(root_real, relative_path)
-    uses_symlink = _path_uses_symlink(root_real, relative_path)
-
+    flags = _DIR_FLAGS
     try:
-        candidate_real = os.path.realpath(candidate)
-    except OSError:
+        return os.open(root_real, flags)
+    except FileNotFoundError:
         raise GuardError(
-            ERROR_UNREADABLE,
-            "artifact path could not be resolved",
-            field="resolved_path",
+            ERROR_ROOT_INVALID,
+            "authorized artifact root does not exist",
+            field="artifact_root",
         )
-
-    if candidate_real == root_real:
-        # The path resolves to the root directory itself, not an artifact.
+    except NotADirectoryError:
         raise GuardError(
-            ERROR_NOT_REGULAR_FILE,
-            "artifact path resolves to the authorized root, "
-            "not a regular file",
-            field="resolved_path",
+            ERROR_ROOT_INVALID,
+            "authorized artifact root is not a directory",
+            field="artifact_root",
         )
-
-    root_prefix = root_real + os.sep
-    if not candidate_real.startswith(root_prefix):
-        if uses_symlink:
+    except OSError as exc:
+        # ELOOP / ENOTDIR on a symlinked root, or a permission failure.
+        if getattr(exc, "errno", None) == errno.ELOOP:
             raise GuardError(
-                ERROR_SYMLINK_ESCAPE,
-                "artifact symlink resolves outside the authorized root",
-                field="resolved_path",
+                ERROR_ROOT_INVALID,
+                "authorized artifact root is a symlink",
+                field="artifact_root",
             )
         raise GuardError(
-            ERROR_OUTSIDE_ROOT,
-            "artifact path resolves outside the authorized root",
-            field="resolved_path",
+            ERROR_ROOT_INVALID,
+            "authorized artifact root could not be opened",
+            field="artifact_root",
         )
-    return candidate_real
 
 
-# --------------------------------------------------------------------------
-# Actual digest computation
-# --------------------------------------------------------------------------
+def _open_artifact_fd(root_fd, relative_path):
+    """Walk relative_path from root_fd and return an open artifact descriptor.
 
-def compute_sha256(path):
-    """Compute the actual SHA-256 digest of a regular file.
+    Each intermediate component is opened relative to the current directory
+    descriptor with O_DIRECTORY | O_NOFOLLOW. A symlink at any component is
+    refused by O_NOFOLLOW and reported as a symlink escape. The final
+    component is opened with O_RDONLY | O_NOFOLLOW | O_NONBLOCK so the bytes
+    hashed belong to the inode that passed the O_NOFOLLOW open, not to a path
+    resolved separately.
 
-    The type is checked with lstat() BEFORE opening: opening a FIFO blocks
-    until a writer appears, so a non-regular file must be rejected without
-    ever being opened. The file is then opened with O_RDONLY | O_NOFOLLOW |
-    O_NONBLOCK and re-checked with fstat() on the descriptor, so the bytes
-    hashed are the bytes of the inode that passed the regular-file check.
-
-    Returns the canonical "sha256:<hex>" form.
+    Returns the open artifact descriptor (already fstat-checked as a regular
+    file). The caller owns fd.
     """
+    parts = relative_path.split("/")
+    current_fd = root_fd
+    opened_dirs = []
     try:
-        lstat_result = os.lstat(path)
-    except OSError:
-        raise GuardError(
-            ERROR_UNREADABLE,
-            "artifact metadata could not be read",
-            field="resolved_path",
-        )
-    if not stat.S_ISREG(lstat_result.st_mode):
-        raise GuardError(
-            ERROR_NOT_REGULAR_FILE,
-            "artifact is not a regular file",
-            field="resolved_path",
-        )
+        for part in parts[:-1]:
+            try:
+                next_fd = os.open(part, _DIR_FLAGS, dir_fd=current_fd)
+            except FileNotFoundError:
+                raise GuardError(
+                    ERROR_NOT_FOUND,
+                    "artifact path component does not exist",
+                    field="resolved_path",
+                )
+            except OSError as exc:
+                raise _classify_component_error(exc, current_fd, part)
+            opened_dirs.append(next_fd)
+            current_fd = next_fd
 
-    flags = os.O_RDONLY
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    if hasattr(os, "O_NONBLOCK"):
-        flags |= os.O_NONBLOCK
-    try:
-        fd = os.open(path, flags)
-    except OSError:
-        raise GuardError(
-            ERROR_UNREADABLE,
-            "artifact could not be opened for reading",
-            field="resolved_path",
-        )
-    try:
+        final_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(
+            os, "O_NONBLOCK", 0
+        ) | getattr(os, "O_CLOEXEC", 0)
+        try:
+            fd = os.open(parts[-1], final_flags, dir_fd=current_fd)
+        except FileNotFoundError:
+            raise GuardError(
+                ERROR_NOT_FOUND,
+                "artifact does not exist under the authorized root",
+                field="resolved_path",
+            )
+        except OSError as exc:
+            raise _classify_component_error(exc, current_fd, parts[-1])
+
         try:
             st = os.fstat(fd)
         except OSError:
+            os.close(fd)
             raise GuardError(
                 ERROR_UNREADABLE,
                 "artifact metadata could not be read",
                 field="resolved_path",
             )
         if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
             raise GuardError(
                 ERROR_NOT_REGULAR_FILE,
                 "artifact is not a regular file",
                 field="resolved_path",
             )
-        digest = hashlib.sha256()
+        return fd
+    finally:
+        for dir_fd in opened_dirs:
+            try:
+                os.close(dir_fd)
+            except OSError:
+                pass
+
+
+def _classify_component_error(exc, dir_fd, name):
+    """Map an openat failure on one path component to a GuardError.
+
+    Linux reports ENOTDIR (not ELOOP) when O_DIRECTORY | O_NOFOLLOW meets a
+    symlink or a non-directory. To keep the failure classification
+    deterministic, the component is probed with an lstat-equivalent call on
+    the same directory descriptor: a symlink is reported as a symlink escape,
+    a non-directory as a non-regular file. EACCES/EPERM means the component
+    cannot be traversed. All are deterministic rejections.
+    """
+    code = getattr(exc, "errno", None)
+    if code in (errno.ENOTDIR, errno.ELOOP):
         try:
-            while True:
-                chunk = os.read(fd, 1024 * 1024)
-                if not chunk:
-                    break
-                digest.update(chunk)
+            st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
         except OSError:
-            raise GuardError(
-                ERROR_UNREADABLE,
-                "artifact could not be read",
+            st = None
+        if st is not None and stat.S_ISLNK(st.st_mode):
+            return GuardError(
+                ERROR_SYMLINK_ESCAPE,
+                "artifact path component is a symlink",
                 field="resolved_path",
             )
-        return "sha256:" + digest.hexdigest()
-    finally:
-        os.close(fd)
+        if code == errno.ELOOP:
+            return GuardError(
+                ERROR_SYMLINK_ESCAPE,
+                "artifact path component is a symlink",
+                field="resolved_path",
+            )
+        return GuardError(
+            ERROR_NOT_REGULAR_FILE,
+            "artifact path component is not a directory",
+            field="resolved_path",
+        )
+    if code in (errno.EACCES, errno.EPERM):
+        return GuardError(
+            ERROR_UNREADABLE,
+            "artifact path component is not accessible",
+            field="resolved_path",
+        )
+    return GuardError(
+        ERROR_UNREADABLE,
+        "artifact path component could not be opened",
+        field="resolved_path",
+    )
+
+
+# --------------------------------------------------------------------------
+# Actual digest computation
+# --------------------------------------------------------------------------
+
+def sha256_fd(fd):
+    """Compute the SHA-256 digest of an already-open artifact descriptor.
+
+    CR-G02: the digest is computed from the descriptor returned by
+    `_open_artifact_fd`, not from a path opened a second time. The bytes
+    hashed are the bytes of the inode that was reached by the anchored,
+    no-follow walk. The caller keeps ownership of the descriptor.
+
+    Hashes the same descriptor the caller will consume. The descriptor is
+    sought to its start first, and its regular-file mode is re-checked here
+    so the invariant holds even if a caller passes an arbitrary descriptor.
+
+    Returns the canonical "sha256:<hex>" form.
+    """
+    try:
+        st = os.fstat(fd)
+    except OSError:
+        raise GuardError(
+            ERROR_UNREADABLE,
+            "artifact metadata could not be read",
+            field="resolved_path",
+        )
+    if not stat.S_ISREG(st.st_mode):
+        raise GuardError(
+            ERROR_NOT_REGULAR_FILE,
+            "artifact is not a regular file",
+            field="resolved_path",
+        )
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+    except OSError:
+        raise GuardError(
+            ERROR_UNREADABLE,
+            "artifact could not be positioned for reading",
+            field="resolved_path",
+        )
+    digest = hashlib.sha256()
+    try:
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    except OSError:
+        raise GuardError(
+            ERROR_UNREADABLE,
+            "artifact could not be read",
+            field="resolved_path",
+        )
+    return "sha256:" + digest.hexdigest()
 
 
 # --------------------------------------------------------------------------
@@ -530,6 +704,22 @@ class VerifiedArtifact:
     normalized cleanly, the path is contained in the authorized root, the
     file was a readable regular file, and its actual SHA-256 matched the
     caller's trusted expected digest.
+
+    RESULT SEMANTICS (P0-050-R2):
+      * This is an ORDINARY PROCESS-LOCAL RESULT, not a cryptographically
+        authenticated attestation. It carries no signature, MAC, nonce or
+        provenance; nothing in it proves that `verify_artifact` actually ran.
+      * The constructor is public and is not sealed. A caller (or any code
+        with access to this module) can construct a VerifiedArtifact directly,
+        and a JSON record shaped like `to_dict()` can be produced outside the
+        guard. Neither is proof that verification occurred.
+      * Callers MUST NOT treat a manually constructed result, or an externally
+        supplied "success" record, as evidence of verification. Only result
+        objects returned by `verify_artifact`/`verify_payload_json` within
+        the calling process carry the meaning of a completed verification;
+        treat that object as a local capability, not a portable credential.
+      * `to_dict()` is a serialization of metadata, not a verifiable token.
+        Do not round-trip it through untrusted storage and trust it later.
     """
 
     __slots__ = (
@@ -589,6 +779,13 @@ class VerifiedArtifact:
         }
 
     def to_dict(self):
+        """Serialize the result metadata.
+
+        This is plain metadata, NOT an authenticated attestation. A consumer
+        must not treat a parsed copy of this mapping as proof that
+        verification ran; only the live result object returned by
+        `verify_artifact` within the process has that meaning.
+        """
         return {
             "domain": INTEGRITY_DOMAIN,
             "guard_version": GUARD_SCHEMA_VERSION,
@@ -637,21 +834,28 @@ def verify_artifact(payload, expected_digests, artifact_root):
         )
 
     # 3. Filesystem containment.
+    #
+    # CR-G02: the walk is anchored on a descriptor for the authorized root and
+    # opens each component relative to the previous descriptor with O_NOFOLLOW,
+    # so a directory replaced after the check cannot redirect the open. The
+    # path is never re-resolved by name after the walk starts.
+    _require_supported_platform()
     root_real = _validate_root(artifact_root)
     relative_path = _normalize_artifact_path(artifact.resolved_path)
-    candidate_real = _contained_real_path(root_real, relative_path)
 
     # 4. Trusted expected digest (independent of the artifact metadata).
     expected = lookup_expected_digest(expected_digests, artifact.resolved_path)
 
-    # 5. Actual digest after the file exists and is a regular file.
-    if not os.path.exists(candidate_real):
-        raise GuardError(
-            ERROR_NOT_FOUND,
-            "artifact does not exist under the authorized root",
-            field="resolved_path",
-        )
-    actual = compute_sha256(candidate_real)
+    # 5. Actual digest through the contained descriptor.
+    root_fd = _open_root_directory(root_real)
+    try:
+        artifact_fd = _open_artifact_fd(root_fd, relative_path)
+        try:
+            actual = sha256_fd(artifact_fd)
+        finally:
+            os.close(artifact_fd)
+    finally:
+        os.close(root_fd)
 
     # 6. Independent comparison.
     if actual != expected:
@@ -683,30 +887,85 @@ def verify_payload_json(payload_text, expected_digests, artifact_root):
 # CLI
 # --------------------------------------------------------------------------
 
+def parse_expected_digest_json(text, field="expected"):
+    """Parse the trusted expected-digest registry from JSON text.
+
+    CR-G01: the registry is parsed through the ACCEPTED P0-052 strict JSON
+    parser (`contract.parse_json`), not a second `json.loads` call. That gives
+    the registry the same boundary guarantees as every other external input:
+
+      * duplicate JSON object keys are rejected regardless of value equality
+        (`contract_duplicate_key`), so a repeated registry key can never be
+        silently overwritten;
+      * nonstandard JSON constants (NaN, Infinity, -Infinity) are rejected
+        (`contract_malformed`);
+      * malformed JSON is rejected with a deterministic error.
+
+    The parsed value is then validated as a digest mapping; a non-object
+    registry (list, string, number, null) fails closed.
+    """
+    try:
+        data = contract.parse_json(text)
+    except contract.ContractError as exc:
+        raise GuardError(exc.code, exc.message, field=exc.field)
+    return validate_expected_digests(data)
+
+
 def _load_expected_file(path):
     """Load the trusted expected-digest registry from a JSON file.
 
     The registry file is trusted input supplied by the caller (a separate
     file, not the artifact payload). Unknown top-level shapes fail closed.
+
+    CR-G03: every external-input failure is converted to a deterministic
+    GuardError at this boundary. That includes filesystem errors (missing
+    path, permission denied, a directory, an encoding failure) and malformed
+    Unicode in the registry itself (a UTF-8 decode error, a decode error on
+    `surrogateescape` names, a `UnicodeError` raised while validating a key).
+    No traceback escapes for external input; unrelated programming errors
+    (TypeError, AttributeError, ...) are NOT caught.
     """
     try:
         with open(path, "r", encoding="utf-8") as handle:
             text = handle.read()
+    except UnicodeDecodeError:
+        raise GuardError(
+            ERROR_MALFORMED_DIGEST,
+            "trusted expected digest file is not valid UTF-8",
+            field="expected",
+        )
     except OSError:
         raise GuardError(
             ERROR_MISSING_DIGEST,
             "trusted expected digest file could not be read",
             field="expected",
         )
-    try:
-        data = json.loads(text)
-    except ValueError:
+    except UnicodeError:
         raise GuardError(
             ERROR_MALFORMED_DIGEST,
-            "trusted expected digest file is not valid JSON",
+            "trusted expected digest file could not be decoded",
             field="expected",
         )
-    return validate_expected_digests(data)
+    return parse_expected_digest_json(text, field="expected")
+
+
+def _read_stdin_text():
+    """Read the payload text from stdin as strict UTF-8.
+
+    CR-G03: `sys.stdin.read()` uses the process locale encoding and raises an
+    uncontrolled UnicodeDecodeError on invalid input bytes. The payload is a
+    JSON document, which is UTF-8 by definition, so the bytes are decoded
+    explicitly and a decode failure becomes a deterministic GuardError.
+    """
+    data = sys.stdin.buffer.read()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise GuardError(
+            contract.ERROR_MALFORMED,
+            "payload is not valid UTF-8",
+            field=None,
+        )
 
 
 def _emit(obj):
@@ -771,7 +1030,7 @@ def main(argv):
         try:
             expected = _load_expected_file(args.expected)
             result = verify_payload_json(
-                sys.stdin.read(), expected, args.root
+                _read_stdin_text(), expected, args.root
             )
             _emit(result.to_dict())
             return 0
@@ -812,19 +1071,35 @@ def main(argv):
 #   must be a key of the registry. No basename-only or case-insensitive
 #   fallback exists.
 #
-# Filesystem containment
+# Filesystem containment (P0-050-R2, CR-G02)
 #   * `artifact_root` must be an absolute path to an existing directory; it is
 #     resolved once with realpath at the trust boundary.
 #   * `resolved_path` must be relative (absolute paths are rejected), must not
 #     contain a `..` segment, and must not contain empty segments.
-#   * The candidate path is resolved with realpath; its resolved form must
-#     stay under `artifact_root + os.sep`. A symlink that resolves outside
-#     the root is rejected as a symlink escape.
+#   * DESCRIPTOR-ANCHORED WALK: the root is opened as a directory descriptor
+#     (O_DIRECTORY | O_NOFOLLOW). Each intermediate component is opened
+#     relative to the previous descriptor with O_DIRECTORY | O_NOFOLLOW, and
+#     the final component with O_RDONLY | O_NOFOLLOW | O_NONBLOCK. No path is
+#     re-resolved by name after the walk starts, so an intermediate directory
+#     replaced after a check cannot redirect the open.
+#   * CONSERVATIVE SYMLINK POLICY: a symlink at ANY component of the path is
+#     rejected as a symlink escape. O_NOFOLLOW refuses to follow it (Linux
+#     reports ENOTDIR with O_DIRECTORY; ELOOP without it) and the guard
+#     probes the rejected component with an lstat-equivalent call to report
+#     the symlink deterministically. This includes a symlink that would
+#     resolve inside the root. The policy is intentional and documented as
+#     part of this remediation.
+#   * PLATFORM: the walk requires O_DIRECTORY, O_NOFOLLOW and directory-
+#     relative open (`os.open` with `dir_fd`). If the platform lacks any of
+#     these, verification fails closed with `guard_unsupported_platform`; it
+#     never falls back to a path-only containment check.
 #   * The artifact must exist and be a regular file. Directories, FIFOs,
 #     sockets and device nodes are rejected by the fstat check on the opened
 #     descriptor.
-#   * The file is opened with O_RDONLY | O_NOFOLLOW (where available) and
-#     hashed through that single descriptor.
+#   * The digest is computed from the descriptor returned by the walk
+#     (`sha256_fd`), not from a path opened a second time.
+#   * LIMIT: this protects the verification walk. A caller that reopens the
+#     path later (verification-to-consumption race, T7) is not protected.
 #
 # Actual integrity verification
 #   The SHA-256 digest is computed from the artifact bytes. It is compared
@@ -847,14 +1122,39 @@ def main(argv):
 #   guard_unsupported_classification  classification is not `verified`
 #   guard_path_rejected            path has empty segments
 #   guard_outside_root             absolute path or `..` escape
-#   guard_symlink_escape           symlink resolves outside the root
+#   guard_symlink_escape           a path component is a symlink (including
+#                                  one that resolves inside the root)
 #   guard_not_regular_file         directory/FIFO/socket/device or the root
 #   guard_not_found                artifact does not exist
 #   guard_unreadable               artifact exists but cannot be read
 #   guard_missing_root             artifact root not supplied
 #   guard_missing_path             resolved_path is null
 #   guard_root_invalid             root is not an absolute existing directory
+#   guard_unsupported_platform     platform lacks the required fs primitives
+#   guard_invalid_path_encoding    path contains a lone surrogate
 #   contract_*                     passed through from the P0-052 contract
+#
+# Trusted-registry parsing (P0-050-R2, CR-G01)
+#   The expected-digest registry is parsed through the accepted P0-052 strict
+#   JSON parser (`contract.parse_json`), not a second `json.loads` call. That
+#   rejects duplicate registry keys regardless of value equality
+#   (`contract_duplicate_key`), nonstandard JSON constants and malformed
+#   JSON (`contract_malformed`). A non-object registry fails closed in
+#   `validate_expected_digests`.
+#
+# Structured failure handling (P0-050-R2, CR-G03)
+#   At the public boundary, malformed Unicode (a lone surrogate in a path or
+#   registry key, an undecodable registry file or payload), filesystem
+#   encoding failures and relevant I/O errors are converted to deterministic
+#   GuardError values. No blanket except-clause is used: unrelated
+#   programming errors are not suppressed.
+#
+# Result semantics (P0-050-R2)
+#   A VerifiedArtifact is an ordinary process-local result, not a
+#   cryptographically authenticated attestation. Its constructor is public and
+#   its serialized form can be produced outside the guard. A caller must not
+#   treat a manually constructed result or an externally supplied success
+#   record as proof that verification ran.
 #
 # Integration boundary
 #   This guard is NOT wired into a production pipeline by P0-050-R1. The
@@ -865,19 +1165,27 @@ def main(argv):
 #   found, so no integration is claimed.
 #
 # Residual limitations (documented, not claimed as mitigated)
-#   * Verification-to-consumption race (T7): the guard hashes the file once.
-#     If the caller consumes the path later rather than the verified bytes,
-#     an attacker able to replace the file in between is not detected. A
-#     caller should consume the opened descriptor or re-verify immediately
-#     before use.
+#   * Verification-to-consumption race (T7): the guard hashes the file once
+#     through a contained descriptor and returns a digest/metadata result. A
+#     successful digest result is NOT a permanent guarantee about a path that
+#     a consumer reopens later. If the caller consumes the path rather than
+#     the verified bytes, an attacker able to replace the file in between is
+#     not detected. A caller should consume the same descriptor or re-verify
+#     immediately before use.
 #   * No TOCTOU-free descriptor hand-off: the guard returns a digest/metadata
-#     result, not an open file descriptor.
-#   * Symlink targets are resolved and compared; the guard does not treat a
-#     symlink inside the root as untrusted per se, only its resolved target.
+#     result, not an open file descriptor; the descriptor is closed before
+#     the result is returned.
+#   * The descriptor-anchored walk (CR-G02) protects the verification walk
+#     itself. It is not a claim of complete TOCTOU protection.
+#   * The conservative symlink policy rejects every symlink on the path,
+#     including one that resolves inside the root.
 #   * The authorized root itself is trusted; if the root is writable by an
 #     attacker this guard does not prevent that.
 #   * The expected-digest registry is trusted input; its own integrity is the
 #     caller's responsibility.
+#   * A VerifiedArtifact is a process-local result, not an authenticated
+#     attestation; a manually constructed result or an externally supplied
+#     success record is not proof that verification ran.
 #   * No signature verification, transparency log, or network provenance is
 #     performed. SHA-256 equality with a trusted digest is the only proof.
 #   * No production integration, no mandatory enforcement, no CI wiring.

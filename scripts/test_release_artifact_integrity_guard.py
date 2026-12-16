@@ -28,6 +28,17 @@ Covers the acceptance matrix:
  16. Deterministic failure output and nonzero CLI exit status.
  17. Legacy alias compatibility without weakening integrity requirements.
  18. Regression coverage for the existing P0-052 contract.
+
+P0-050-R2 remediation coverage:
+
+ 19. CR-G01: strict registry parsing (duplicate keys, malformed JSON,
+     nonstandard constants, non-object registry).
+ 20. CR-G02: descriptor-anchored containment and the conservative symlink
+     policy (intermediate directory replacement, unsupported platform).
+ 21. CR-G03: structured failure handling for malformed Unicode and I/O
+     errors at the public boundary.
+ 22. Result semantics: a VerifiedArtifact is a process-local result, not an
+     authenticated attestation.
 """
 
 import hashlib
@@ -41,6 +52,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 
 sys.dont_write_bytecode = True
@@ -636,15 +648,21 @@ class SymlinkEscapeTests(GuardTestCase):
             )
         self.assertEqual(ctx.exception.code, guard.ERROR_SYMLINK_ESCAPE)
 
-    def test_symlink_inside_root_is_allowed_when_it_stays_inside(self):
+    def test_symlink_inside_root_is_rejected_by_conservative_policy(self):
+        # P0-050-R2 (CR-G02): the conservative symlink policy rejects a
+        # symlink at ANY path component, including one that resolves inside
+        # the root. The descriptor-anchored walk opens every component with
+        # O_NOFOLLOW, so the link is refused and reported as a symlink
+        # escape.
         expected = self.fx.write("target.bin", b"inside")
         os.symlink(self.fx.path("target.bin"), self.fx.path("link.bin"))
-        result = guard.verify_artifact(
-            {"classification": "verified", "resolved_path": "link.bin"},
-            {"link.bin": expected},
-            self.fx.root,
-        )
-        self.assertEqual(result.digest, expected)
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_artifact(
+                {"classification": "verified", "resolved_path": "link.bin"},
+                {"link.bin": expected},
+                self.fx.root,
+            )
+        self.assertEqual(ctx.exception.code, guard.ERROR_SYMLINK_ESCAPE)
 
     def test_intermediate_symlink_directory_escape_rejected(self):
         outside_dir = os.path.dirname(self.fx.outside_path()[0])
@@ -654,6 +672,20 @@ class SymlinkEscapeTests(GuardTestCase):
                 {"classification": "verified",
                  "resolved_path": "dirlink/outside.bin"},
                 {"dirlink/outside.bin": "sha256:" + ("aa" * 32)},
+                self.fx.root,
+            )
+        # O_NOFOLLOW on the intermediate directory refuses to follow the
+        # link; the component probe classifies it as a symlink escape.
+        self.assertEqual(ctx.exception.code, guard.ERROR_SYMLINK_ESCAPE)
+
+    def test_intermediate_symlink_directory_inside_root_rejected(self):
+        self.fx.write("real/inside.bin", b"inside")
+        os.symlink(self.fx.path("real"), self.fx.path("dirlink"))
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_artifact(
+                {"classification": "verified",
+                 "resolved_path": "dirlink/inside.bin"},
+                {"dirlink/inside.bin": "sha256:" + ("aa" * 32)},
                 self.fx.root,
             )
         self.assertEqual(ctx.exception.code, guard.ERROR_SYMLINK_ESCAPE)
@@ -989,6 +1021,423 @@ class ContractRegressionTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         self.assertIn("Ran 57 tests", proc.stderr)
+
+
+# --------------------------------------------------------------------------
+# 19. CR-G01: strict expected-digest registry parsing
+# --------------------------------------------------------------------------
+
+class StrictRegistryParsingTests(GuardTestCase):
+    def test_conflicting_duplicate_registry_keys_rejected(self):
+        text = ('{"a.bin": "sha256:' + ("aa" * 32) + '", '
+                '"a.bin": "sha256:' + ("bb" * 32) + '"}')
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json(text)
+        self.assertEqual(ctx.exception.code, contract.ERROR_DUPLICATE)
+
+    def test_identical_duplicate_registry_keys_rejected(self):
+        # Duplicate keys are rejected regardless of value equality; the
+        # strict parser never silently keeps the last value.
+        digest = "sha256:" + ("aa" * 32)
+        text = '{"a.bin": "%s", "a.bin": "%s"}' % (digest, digest)
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json(text)
+        self.assertEqual(ctx.exception.code, contract.ERROR_DUPLICATE)
+
+    def test_malformed_registry_json_rejected(self):
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json("{not json")
+        self.assertEqual(ctx.exception.code, contract.ERROR_MALFORMED)
+
+    def test_nonstandard_constant_in_registry_rejected(self):
+        text = '{"a.bin": NaN}'
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json(text)
+        self.assertEqual(ctx.exception.code, contract.ERROR_MALFORMED)
+
+    def test_registry_malformed_value_rejected(self):
+        text = '{"a.bin": "not-a-digest"}'
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json(text)
+        self.assertEqual(ctx.exception.code, guard.ERROR_MALFORMED_DIGEST)
+
+    def test_non_object_registry_fails_closed(self):
+        for text in ("[]", '"x"', "1", "null", "true"):
+            with self.subTest(text=text):
+                with self.assertRaises(guard.GuardError) as ctx:
+                    guard.parse_expected_digest_json(text)
+                self.assertEqual(
+                    ctx.exception.code, guard.ERROR_MISSING_DIGEST
+                )
+
+    def test_registry_parsed_through_strict_parser(self):
+        # The registry accepts the same two digest forms as the API and
+        # canonicalizes them.
+        hex_value = sha256_hex(b"artifact-bytes")
+        text = json.dumps({"a.bin": hex_value, "b.bin": "sha256:" + hex_value})
+        parsed = guard.parse_expected_digest_json(text)
+        self.assertEqual(parsed["a.bin"], "sha256:" + hex_value)
+        self.assertEqual(parsed["b.bin"], "sha256:" + hex_value)
+
+    def test_cli_rejects_duplicate_registry_key(self):
+        expected = self.fx.write("a.bin")
+        expected_file = os.path.join(self.fx.root, "_expected_dup.json")
+        with open(expected_file, "w", encoding="utf-8") as handle:
+            handle.write('{"a.bin": "%s", "a.bin": "%s"}'
+                         % (expected, expected))
+        proc = subprocess.run(
+            [
+                "python3", str(GUARD_PATH), "verify",
+                "--root", self.fx.root,
+                "--expected", expected_file,
+            ],
+            input=json.dumps({"classification": "verified",
+                              "resolved_path": "a.bin"}),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        out = json.loads(proc.stdout.strip())
+        self.assertEqual(out["error"]["code"], contract.ERROR_DUPLICATE)
+
+
+# --------------------------------------------------------------------------
+# 20. CR-G02: descriptor-anchored containment
+# --------------------------------------------------------------------------
+
+class DescriptorAnchoredContainmentTests(GuardTestCase):
+    def test_directory_replacement_during_walk_cannot_redirect_hash(self):
+        # Deterministic race simulation. The artifact lives in `stage/`.
+        # When the walk opens the intermediate directory `stage`, the test
+        # swaps `stage` for a symlink pointing at an outside directory that
+        # holds a DIFFERENT file with the same name. Because the walk already
+        # holds a descriptor for the real `stage`, it must still hash the
+        # original file; the swapped symlink must never redirect the open.
+        expected = self.fx.write("stage/app.bin", b"original")
+        outside_dir = tempfile.mkdtemp(prefix="logos-p050-swap-")
+        self.addCleanup(shutil.rmtree, outside_dir, True)
+        with open(os.path.join(outside_dir, "app.bin"), "wb") as handle:
+            handle.write(b"evil")
+
+        real_open = os.open
+        swapped = {"done": False}
+
+        def swapping_open(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if path == "stage" and not swapped["done"]:
+                swapped["done"] = True
+                os.rename(self.fx.path("stage"),
+                          self.fx.path("stage.real"))
+                os.symlink(outside_dir, self.fx.path("stage"))
+            return fd
+
+        # Patch the guard's own os reference with a proxy: everything comes
+        # from the real os module except `open`, which performs the swap
+        # right after the intermediate directory was opened. The proxy's
+        # supports_dir_fd advertises the hook as dir_fd-capable so the
+        # platform check still passes.
+        proxy = types.SimpleNamespace(open=swapping_open)
+        for name in dir(os):
+            if not hasattr(proxy, name):
+                setattr(proxy, name, getattr(os, name))
+        proxy.supports_dir_fd = frozenset(os.supports_dir_fd) | {
+            swapping_open,
+        }
+        original_os = guard.os
+        guard.os = proxy
+        try:
+            result = guard.verify_artifact(
+                {"classification": "verified",
+                 "resolved_path": "stage/app.bin"},
+                {"stage/app.bin": expected},
+                self.fx.root,
+            )
+        finally:
+            guard.os = original_os
+
+        self.assertTrue(swapped["done"], "swap hook never fired")
+        self.assertEqual(result.digest, expected)
+        # The swap really happened: the path now resolves to the outside
+        # directory through a symlink.
+        self.assertTrue(os.path.islink(self.fx.path("stage")))
+
+    def test_swapped_symlink_is_rejected_on_the_next_verification(self):
+        # After the directory has been swapped for a symlink, a new
+        # verification sees the symlink and rejects it (conservative policy).
+        expected = self.fx.write("stage/app.bin", b"original")
+        outside_dir = tempfile.mkdtemp(prefix="logos-p050-swap2-")
+        self.addCleanup(shutil.rmtree, outside_dir, True)
+        with open(os.path.join(outside_dir, "app.bin"), "wb") as handle:
+            handle.write(b"evil")
+        os.rename(self.fx.path("stage"), self.fx.path("stage.real"))
+        os.symlink(outside_dir, self.fx.path("stage"))
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_artifact(
+                {"classification": "verified",
+                 "resolved_path": "stage/app.bin"},
+                {"stage/app.bin": expected},
+                self.fx.root,
+            )
+        self.assertEqual(ctx.exception.code, guard.ERROR_SYMLINK_ESCAPE)
+
+    def test_digest_comes_from_the_opened_descriptor(self):
+        # The walk returns a descriptor and the digest is computed from it,
+        # not from a path opened a second time.
+        expected = self.fx.write("dist/a.bin", b"bytes")
+        root_fd = guard._open_root_directory(self.fx.root)
+        try:
+            fd = guard._open_artifact_fd(root_fd, "dist/a.bin")
+            try:
+                self.assertEqual(guard.sha256_fd(fd), expected)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(root_fd)
+
+    def test_unsupported_platform_fails_closed(self):
+        expected = self.fx.write("a.bin")
+        original = guard._REQUIRED_FS_PRIMITIVES
+        try:
+            guard._REQUIRED_FS_PRIMITIVES = original + ("DEFINITELY_ABSENT",)
+            with self.assertRaises(guard.GuardError) as ctx:
+                guard.verify_artifact(
+                    {"classification": "verified", "resolved_path": "a.bin"},
+                    {"a.bin": expected},
+                    self.fx.root,
+                )
+            self.assertEqual(
+                ctx.exception.code, guard.ERROR_UNSUPPORTED_PLATFORM
+            )
+        finally:
+            guard._REQUIRED_FS_PRIMITIVES = original
+
+    def test_absent_dir_fd_support_fails_closed(self):
+        expected = self.fx.write("a.bin")
+        original = os.supports_dir_fd
+        try:
+            os.supports_dir_fd = frozenset()
+            with self.assertRaises(guard.GuardError) as ctx:
+                guard.verify_artifact(
+                    {"classification": "verified", "resolved_path": "a.bin"},
+                    {"a.bin": expected},
+                    self.fx.root,
+                )
+            self.assertEqual(
+                ctx.exception.code, guard.ERROR_UNSUPPORTED_PLATFORM
+            )
+        finally:
+            os.supports_dir_fd = original
+
+    def test_root_symlink_is_resolved_once_at_trust_boundary(self):
+        # The configured root may be a symlink; it is resolved once and the
+        # walk is anchored on the resolved directory.
+        real_root = os.path.join(self.fx.root, "realroot")
+        os.mkdir(real_root)
+        with open(os.path.join(real_root, "a.bin"), "wb") as handle:
+            handle.write(b"payload")
+        expected = digest_token(b"payload")
+        link_root = os.path.join(self.fx.root, "rootlink")
+        os.symlink(real_root, link_root)
+        result = guard.verify_artifact(
+            {"classification": "verified", "resolved_path": "a.bin"},
+            {"a.bin": expected},
+            link_root,
+        )
+        self.assertEqual(result.digest, expected)
+        self.assertEqual(result.artifact_root, os.path.realpath(real_root))
+
+    def test_intermediate_component_that_is_a_regular_file_rejected(self):
+        self.fx.write("a.bin")
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_artifact(
+                {"classification": "verified",
+                 "resolved_path": "a.bin/b.bin"},
+                {"a.bin/b.bin": "sha256:" + ("aa" * 32)},
+                self.fx.root,
+            )
+        self.assertEqual(ctx.exception.code, guard.ERROR_NOT_REGULAR_FILE)
+
+    def test_nested_directory_artifact_is_accepted(self):
+        expected = self.fx.write("a/b/c/app.bin", b"deep")
+        result = guard.verify_artifact(
+            {"classification": "verified", "resolved_path": "a/b/c/app.bin"},
+            {"a/b/c/app.bin": expected},
+            self.fx.root,
+        )
+        self.assertEqual(result.digest, expected)
+
+
+# --------------------------------------------------------------------------
+# 21. CR-G03: structured failure handling for malformed Unicode and I/O
+# --------------------------------------------------------------------------
+
+class StructuredFailureTests(GuardTestCase):
+    def test_surrogate_in_payload_path_is_rejected(self):
+        text = ('{"classification": "verified", '
+                '"resolved_path": "a\\ud800b"}')
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_payload_json(
+                text, {"a.bin": "sha256:" + ("aa" * 32)}, self.fx.root
+            )
+        self.assertEqual(ctx.exception.code, guard.ERROR_INVALID_PATH_ENCODING)
+
+    def test_surrogate_in_registry_key_is_rejected(self):
+        text = ('{"a\\ud800b": "sha256:' + ("aa" * 32) + '"}')
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json(text)
+        self.assertEqual(ctx.exception.code, guard.ERROR_INVALID_PATH_ENCODING)
+
+    def test_surrogate_in_registry_value_is_rejected(self):
+        text = '{"a.bin": "\\ud800"}'
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.parse_expected_digest_json(text)
+        self.assertEqual(ctx.exception.code, guard.ERROR_MALFORMED_DIGEST)
+
+    def test_surrogate_in_root_is_rejected(self):
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_artifact(
+                {"classification": "verified", "resolved_path": "a.bin"},
+                {"a.bin": "sha256:" + ("aa" * 32)},
+                self.fx.root + "/\ud800",
+            )
+        self.assertEqual(ctx.exception.code, guard.ERROR_INVALID_PATH_ENCODING)
+
+    def test_surrogate_in_programmatic_payload_path_is_rejected(self):
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard.verify_artifact(
+                {"classification": "verified",
+                 "resolved_path": "a\ud800b.bin"},
+                {},
+                self.fx.root,
+            )
+        self.assertEqual(ctx.exception.code, guard.ERROR_INVALID_PATH_ENCODING)
+
+    def test_undecodable_registry_file_is_rejected(self):
+        path = os.path.join(self.fx.root, "_bad_utf8.json")
+        with open(path, "wb") as handle:
+            handle.write(b'{"a.bin": "\xff"}')
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard._load_expected_file(path)
+        self.assertEqual(ctx.exception.code, guard.ERROR_MALFORMED_DIGEST)
+
+    def test_missing_registry_file_is_rejected(self):
+        path = os.path.join(self.fx.root, "no-such-registry.json")
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard._load_expected_file(path)
+        self.assertEqual(ctx.exception.code, guard.ERROR_MISSING_DIGEST)
+
+    def test_directory_as_registry_file_is_rejected(self):
+        path = os.path.join(self.fx.root, "registry-dir")
+        os.mkdir(path)
+        with self.assertRaises(guard.GuardError) as ctx:
+            guard._load_expected_file(path)
+        self.assertEqual(ctx.exception.code, guard.ERROR_MISSING_DIGEST)
+
+    def test_cli_invalid_utf8_stdin_is_rejected_deterministically(self):
+        expected = self.fx.write("a.bin")
+        expected_file = os.path.join(self.fx.root, "_expected.json")
+        with open(expected_file, "w", encoding="utf-8") as handle:
+            json.dump({"a.bin": expected}, handle)
+        proc = subprocess.run(
+            [
+                "python3", str(GUARD_PATH), "verify",
+                "--root", self.fx.root,
+                "--expected", expected_file,
+            ],
+            input=b'{"classification": "verified", "resolved_path": "a\xff"}',
+            capture_output=True,
+        )
+        self.assertEqual(proc.returncode, 1)
+        out = json.loads(proc.stdout.decode("utf-8").strip())
+        self.assertEqual(out["error"]["code"], contract.ERROR_MALFORMED)
+        self.assertEqual(proc.stderr, b"")
+
+    def test_unreadable_registry_file_is_rejected(self):
+        path = os.path.join(self.fx.root, "_secret.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"a.bin": "sha256:' + ("aa" * 32) + '"}')
+        os.chmod(path, 0)
+        if os.geteuid() == 0:
+            self.skipTest("running as root: chmod 0 does not deny read")
+        try:
+            with self.assertRaises(guard.GuardError) as ctx:
+                guard._load_expected_file(path)
+            self.assertEqual(ctx.exception.code, guard.ERROR_MISSING_DIGEST)
+        finally:
+            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+
+    def test_cli_output_is_always_a_deterministic_error_object(self):
+        self.fx.write("a.bin")
+        proc = subprocess.run(
+            [
+                "python3", str(GUARD_PATH), "verify",
+                "--root", self.fx.root,
+                "--expected", os.path.join(self.fx.root, "absent.json"),
+            ],
+            input=json.dumps({"classification": "verified",
+                              "resolved_path": "a.bin"}),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 1)
+        out = json.loads(proc.stdout.strip())
+        self.assertEqual(set(out.keys()), {"error"})
+        self.assertEqual(set(out["error"].keys()),
+                         {"code", "message", "field"})
+
+
+# --------------------------------------------------------------------------
+# 22. Result semantics: a VerifiedArtifact is a process-local result
+# --------------------------------------------------------------------------
+
+class ResultSemanticsTests(GuardTestCase):
+    def test_manually_constructed_result_is_not_proof(self):
+        # The constructor is public: a caller can build a VerifiedArtifact
+        # without any verification. Such an object is indistinguishable by
+        # type from a real result, which is why callers must not treat a
+        # result object or its serialized form as proof that verification
+        # ran.
+        fake = guard.VerifiedArtifact(
+            classification="verified",
+            resolved_path="a.bin",
+            digest="sha256:" + ("aa" * 32),
+            expected_digest="sha256:" + ("aa" * 32),
+            artifact_root="/tmp",
+        )
+        self.assertEqual(fake.to_dict()["status"], "verified")
+        # to_dict is plain metadata, not an authenticated token.
+        self.assertEqual(
+            set(fake.to_dict().keys()),
+            {"domain", "guard_version", "status", "classification",
+             "resolved_path", "digest", "expected_digest", "artifact_root"},
+        )
+
+    def test_real_result_equals_manual_result_shape(self):
+        expected = self.fx.write("a.bin")
+        real = guard.verify_artifact(
+            {"classification": "verified", "resolved_path": "a.bin"},
+            {"a.bin": expected},
+            self.fx.root,
+        )
+        manual = guard.VerifiedArtifact(
+            classification=real.classification,
+            resolved_path=real.resolved_path,
+            digest=real.digest,
+            expected_digest=real.expected_digest,
+            artifact_root=real.artifact_root,
+        )
+        self.assertEqual(real.to_dict(), manual.to_dict())
+
+    def test_result_docstrings_state_non_attestation_semantics(self):
+        doc = guard.VerifiedArtifact.__doc__
+        self.assertIn("ORDINARY PROCESS-LOCAL RESULT", doc)
+        self.assertIn("not a cryptographically", doc)
+        self.assertIn("authenticated attestation", doc)
+        self.assertIn(
+            "RESULT SEMANTICS (P0-050-R2)", doc
+        )
+        self.assertIn("NOT an authenticated attestation",
+                      guard.VerifiedArtifact.to_dict.__doc__)
 
 
 if __name__ == "__main__":
