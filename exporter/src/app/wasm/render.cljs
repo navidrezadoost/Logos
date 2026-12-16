@@ -113,10 +113,12 @@
       (error-detail cause)))
 
 (defn- rpc-headers
-  "Auth headers for backend RPC calls (management key + bearer)."
+  "Auth headers for backend RPC calls (management key + bearer, plus the
+  exporter client id the backend client-header check requires)."
   [token]
   #js {"Content-Type"  "application/transit+json"
        "X-Shared-Key"  (str "exporter " cf/management-key)
+       "X-Client"      (str "penpot-exporter/" (:full cf/version))
        "Authorization" (str "Bearer " token)})
 
 (defn- asset-headers

@@ -10,6 +10,7 @@
   (:require
    [app.wasm.pool :as pool]
    [cljs.test :as t :include-macros true]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 (defn- stub-pool!
@@ -31,7 +32,7 @@
         (t/is (= 1 (:released @calls)))
         (t/is (= 0 (:destroyed @calls)))
         (reset! pool/pool nil)
-        (done)))))
+        (h/finish! done)))))
 
 (t/deftest gives-the-worker-back-when-the-body-throws-synchronously
   (t/testing "a raise out of the scope body must not leave the worker borrowed"
@@ -43,4 +44,4 @@
                        (t/is (= 1 (:acquired @calls)))
                        (t/is (= 1 (+ (:released @calls) (:destroyed @calls))))
                        (reset! pool/pool nil)
-                       (done))))))))
+                       (h/finish! done))))))))

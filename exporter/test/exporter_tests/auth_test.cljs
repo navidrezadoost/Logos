@@ -10,6 +10,7 @@
    [app.config :as cf]
    [app.common.uuid :as uuid]
    [cljs.test :as t :include-macros true]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 (t/deftest internal-profile-lookup-identifies-the-exporter-client
@@ -23,10 +24,10 @@
     (-> (auth/require-profile-id nil)
         (p/then (fn [_]
                   (t/is false "A missing session must be rejected")
-                  (done)))
+                  (h/finish! done)))
         (p/catch (fn [error]
                    (t/is (= :authentication-required (:code (ex-data error))))
-                   (done))))))
+                   (h/finish! done))))))
 
 (t/deftest legacy-export-identity-overrides-the-request-body
   (let [authenticated-profile (uuid/next)
@@ -59,7 +60,7 @@
                        (swap! fetches inc)
                        (p/resolved (if @resolved? profile uuid/zero))))]
       (-> (resolver "session-token")
-          (p/mcat (fn [first-result]
+          (p/then (fn [first-result]
                     (reset! resolved? true)
                     (p/then (resolver "session-token")
                             (fn [second-result]
@@ -67,10 +68,10 @@
           (p/then (fn [results]
                     (t/is (= [nil profile] results))
                     (t/is (= 2 @fetches))
-                    (done)))
+                    (h/finish! done)))
           (p/catch (fn [error]
                      (t/is false (str "resolver test failed: " error))
-                     (done)))))))
+                     (h/finish! done)))))))
 
 (t/deftest revoked-session-is-rejected-on-the-next-request
   (t/async done
@@ -93,7 +94,7 @@
           (p/then (fn [results]
                     (t/is (= [profile {:code :authentication-required}] results))
                     (t/is (= 2 @fetches))
-                    (done)))
+                    (h/finish! done)))
           (p/catch (fn [error]
                      (t/is false (str "resolver test failed: " error))
-                     (done)))))))
+                     (h/finish! done)))))))
