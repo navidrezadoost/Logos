@@ -13,7 +13,8 @@
   (:require
    ["node:child_process" :as proc]
    ["node:fs" :as fs]
-   [cljs.test :as t :include-macros true]))
+   [cljs.test :as t :include-macros true]
+   [exporter-tests.helpers :as h]))
 
 (def ^:private hex-color-rx
   #"^#(?:[0-9a-fA-F]{3}){1,2}$")
@@ -33,11 +34,11 @@
                          (if error
                            (do
                              (t/is false (str "unexpected error: " (.-message error)))
-                             (done))
+                             (h/finish! done))
                            (let [output (.toString stdout "utf8")]
                              (t/is (= "$(echo PWNED)\n" output)
                                    "execFile passes $(...) literally, no shell interpretation")
-                             (done)))))))))
+                             (h/finish! done)))))))))
 
 (t/deftest malicious-color-fails-validation
   (t/testing "Proves malicious colors are rejected by validation"
@@ -67,4 +68,4 @@
                                "no RCE: marker file was NOT created")
                          (when (fs/existsSync marker)
                            (fs/unlinkSync marker))
-                         (done)))))))
+                         (h/finish! done)))))))

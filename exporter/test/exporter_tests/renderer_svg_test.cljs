@@ -11,6 +11,7 @@
    [app.wasm.serialize :as serialize]
    [cljs.test :refer [deftest is testing async]]
    [clojure.string :as str]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 (def gradient-stops
@@ -58,15 +59,15 @@
 
 (deftest exporter-honours-svg-attr-fills
   (async done
-    (->> (wasm-io/init!)
-         (p/mcat
-          (fn [_]
-            (serialize/serialize-scene! (scene))
-            (let [red (render-svg-string svg-red-id)
-                  blue (render-svg-string blue-id)]
-              (is (str/includes? blue "blue")
-                  "control: user fills render, so the harness works")
-              (is (str/includes? red "fill=\"red\"")
-                  "svg-attr fill survives headless serialization")
-              (p/resolved nil))))
-         (p/mcat (fn [_] (done))))))
+    (-> (wasm-io/init!)
+        (p/then
+         (fn [_]
+           (serialize/serialize-scene! (scene))
+           (let [red (render-svg-string svg-red-id)
+                 blue (render-svg-string blue-id)]
+             (is (str/includes? blue "blue")
+                 "control: user fills render, so the harness works")
+             (is (str/includes? red "fill=\"red\"")
+                 "svg-attr fill survives headless serialization")
+             nil)))
+        (p/then (fn [_] (h/finish! done))))))

@@ -28,6 +28,7 @@
    [app.wasm.serialize :as serialize]
    [cljs.test :refer [deftest is testing async]]
    [clojure.string :as str]
+   [exporter-tests.helpers :as h]
    [promesa.core :as p]))
 
 ;; ---------------------------------------------------------------------------
@@ -258,8 +259,8 @@
   [f done]
   (-> (wasm/init!)
       (p/then (fn [_] (f)))
-      (p/then (fn [_] (done)))
-      (p/catch (fn [err] (js/console.error err) (done)))))
+      (p/then (fn [_] (h/finish! done)))
+      (p/catch (fn [err] (js/console.error err) (h/finish! done)))))
 
 (defn- render-png
   [scene-map id scale]
