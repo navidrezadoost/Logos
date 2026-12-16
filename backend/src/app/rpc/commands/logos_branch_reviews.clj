@@ -68,6 +68,9 @@
     (review-failure! :review-merged
                      "a completed merge review is terminal")))
 
+(declare handoff-blockers)
+(declare sql:current-handoff-for-review)
+
 ;; --- SQL
 
 (def ^:private sql:get-review
@@ -1117,6 +1120,21 @@
             (review-failure! :review-reviewer-ineligible
                              "the reviewer no longer holds review authority"))
 
+          ;; If this review generation has a Handoff, only its current accepted
+          ;; instance can satisfy the gate. The project lock is held before the
+          ;; Handoff row lock, matching lifecycle mutations and grant revocation.
+          (when-let [handoff (db/exec-one! conn
+                                           [sql:current-handoff-for-review
+                                            review-id])]
+            (when (or (not= (:generation review) (:generation handoff))
+                      (seq (handoff-blockers cfg conn handoff)))
+              (review-failure! :handoff-stale
+                               "the applicable handoff no longer matches the review context"))
+            (when-not (= "accepted" (:status handoff))
+              (review-failure! :handoff-not-accepted
+                               "the applicable developer handoff is not accepted"
+                               :status (:status handoff))))
+
           ;; Revalidate under lock: branch lifecycle, approval freshness and
           ;; the authoritative preview the approval was bound to.
           (let [{:keys [s t]} (check-execution-target! conn review)
@@ -1229,7 +1247,12 @@
 (def ^:private sql:set-handoff-developer
   "UPDATE logos_branch_handoff
       SET developer_id = ?,
-          status = CASE WHEN status = 'draft' THEN 'requested' ELSE status END,
+          status = CASE WHEN developer_id IS DISTINCT FROM ? THEN 'requested'
+                        WHEN status = 'draft' THEN 'requested' ELSE status END,
+          acknowledged_at = CASE WHEN developer_id IS DISTINCT FROM ? THEN NULL
+                                 ELSE acknowledged_at END,
+          acknowledged_by = CASE WHEN developer_id IS DISTINCT FROM ? THEN NULL
+                                 ELSE acknowledged_by END,
           modified_at = ?
     WHERE id = ?
     RETURNING *")
@@ -1242,6 +1265,35 @@
           modified_at = ?
     WHERE id = ?
     RETURNING *")
+
+(def ^:private sql:set-handoff-accepted
+  "UPDATE logos_branch_handoff
+      SET status = 'accepted', accepted_at = ?, accepted_by = ?, modified_at = ?
+    WHERE id = ?
+    RETURNING *")
+
+(def ^:private sql:set-handoff-cancelled
+  "UPDATE logos_branch_handoff
+      SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, modified_at = ?
+    WHERE id = ?
+    RETURNING *")
+
+(def ^:private sql:get-handoff-events
+  "SELECT * FROM logos_branch_handoff_event
+    WHERE handoff_id = ? ORDER BY created_at ASC, id ASC")
+
+(def ^:private sql:insert-handoff-event
+  "INSERT INTO logos_branch_handoff_event
+     (id, handoff_id, actor_id, event_type, from_status, to_status,
+      from_developer_id, to_developer_id, generation, source_revn,
+      base_snapshot_id, preview_digest, created_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+
+(def ^:private sql:current-handoff-for-review
+  "SELECT * FROM logos_branch_handoff
+    WHERE review_id = ?
+    ORDER BY generation DESC, created_at DESC, id DESC
+    LIMIT 1 FOR UPDATE")
 
 (def ^:private schema:handoff
   [:map {:title "LogosBranchHandoff"}
@@ -1265,6 +1317,11 @@
    [:blockers [:vector ::sm/text]]
    [:acknowledged-at [:maybe ct/schema:inst]]
    [:acknowledged-by [:maybe ::sm/uuid]]
+   [:accepted-at [:maybe ct/schema:inst]]
+   [:accepted-by [:maybe ::sm/uuid]]
+   [:cancelled-at [:maybe ct/schema:inst]]
+   [:cancelled-by [:maybe ::sm/uuid]]
+   [:events {:optional true} [:vector ::sm/any]]
    [:created-at ct/schema:inst]
    [:modified-at ct/schema:inst]])
 
@@ -1285,6 +1342,8 @@
    [:handoff-id ::sm/uuid]
    [:email [:string {:max 254 :min 3}]]])
 
+(declare record-handoff-event! lock-handoff-context!)
+
 (defn- handoff-blockers
   "Derived reasons the handoff no longer points at the approved revision.
    Staleness is never persisted: it is recomputed from the live review."
@@ -1294,27 +1353,82 @@
       (nil? review)
       (conj "review-missing")
 
-      (and review (not= "approved" (:status review)))
+      (and review
+           (not (or (= "approved" (:status review))
+                    (and (= "merged" (:status review))
+                         (= "accepted" (:status handoff))))))
       (conj "review-not-approved")
+
+      (and review (not= (:file-id handoff) (:file-id review)))
+      (conj "review-file-changed")
+
+      (and review (not= (:source-branch-id handoff)
+                        (:source-branch-id review)))
+      (conj "review-source-changed")
 
       (and review (not= (:generation handoff) (:generation review)))
       (conj "review-generation-changed")
+
+      (and review (not= (:source-revn handoff) (:source-revn review)))
+      (conj "review-revision-changed")
+
+      (and review (not= (:base-snapshot-id handoff)
+                        (:base-snapshot-id review)))
+      (conj "review-base-changed")
+
+      (and review (not= (:preview-digest handoff) (:preview-digest review)))
+      (conj "review-preview-changed")
 
       (and review (seq (review-blockers cfg conn review)))
       (conj "review-stale"))))
 
 (defn- handoff->summary
   [cfg conn handoff]
-  (let [blockers (handoff-blockers cfg conn handoff)]
+  (let [blockers (handoff-blockers cfg conn handoff)
+        events   (db/exec! conn [sql:get-handoff-events (:id handoff)])]
     (-> handoff
         (assoc :stale? (boolean (seq blockers)))
-        (assoc :blockers blockers)
+        (assoc :blockers blockers
+               :events (mapv (fn [event]
+                               (select-keys event
+                                            [:id :actor-id :event-type
+                                             :from-status :to-status
+                                             :from-developer-id :to-developer-id
+                                             :generation :source-revn
+                                             :base-snapshot-id :preview-digest
+                                             :created-at]))
+                             events))
         (assoc :effective-status (if (seq blockers) "stale" (:status handoff))))))
+
+(defn- record-handoff-event!
+  [conn handoff {:keys [actor-id event-type from-status to-status
+                        from-developer-id to-developer-id]}]
+  (db/exec-one! conn [sql:insert-handoff-event
+                      (uuid/next) (:id handoff) actor-id (name event-type)
+                      from-status to-status from-developer-id to-developer-id
+                      (:generation handoff) (:source-revn handoff)
+                      (:base-snapshot-id handoff) (:preview-digest handoff)
+                      (ct/now)]))
+
+(defn- lock-handoff-context!
+  "Lock in the shared review -> project -> handoff order. Authorization
+  callers recheck their current grant only after these locks are held."
+  [{:keys [::db/conn] :as cfg} handoff-id]
+  (let [before (or (db/exec-one! conn [sql:get-handoff handoff-id]) (not-found!))
+        review (lock-review! conn (:review-id before))]
+    (logos/lock-merge-project-row! cfg conn (:file-id before))
+    (let [handoff (or (db/exec-one! conn [sql:lock-handoff handoff-id])
+                      (not-found!))]
+      (when-not (and (= (:id review) (:review-id handoff))
+                     (= (:file-id review) (:file-id handoff)))
+        (not-found!))
+      handoff)))
 
 (defn- create-handoff
   [{:keys [::db/conn] :as cfg}
    {:keys [::rpc/profile-id review-id spec artifact-status artifact-reference]}]
   (let [review (lock-review! conn review-id)]
+    (logos/lock-merge-project-row! cfg conn (:file-id review))
     (check-read! cfg profile-id (:file-id review))
     (when-not (or (= profile-id (:requester-id review))
                   (manager? cfg profile-id (:file-id review)))
@@ -1326,10 +1440,21 @@
     (when (seq (review-blockers cfg conn review))
       (review-failure! :handoff-review-stale
                        "the review is stale; resubmit and approve before handoff"))
+    (when (db/exec-one! conn
+                        ["SELECT id FROM logos_branch_handoff
+                           WHERE review_id = ? AND generation = ?
+                             AND status <> 'cancelled'
+                           LIMIT 1"
+                         review-id (:generation review)])
+      (review-failure! :handoff-exists
+                       "cancel the current handoff before creating a replacement"))
     (when (and (= "verified" artifact-status)
                (str/blank? artifact-reference))
       (review-failure! :handoff-verified-needs-reference
                        "a verified artifact requires a reference"))
+    (when (= "verified" artifact-status)
+      (review-failure! :handoff-artifact-unverified
+                       "artifact references are not independently verified"))
     (let [timestamp (ct/now)
           handoff   (db/exec-one! conn [sql:insert-handoff
                                         (uuid/next)
@@ -1346,6 +1471,11 @@
                                         artifact-reference
                                         timestamp
                                         timestamp])]
+      (record-handoff-event! conn handoff
+                             {:actor-id profile-id
+                              :event-type :created
+                              :to-status "draft"
+                              :to-developer-id (:developer-id handoff)})
       (-> (handoff->summary cfg conn handoff)
           (rph/with-meta
             {::audit/props
@@ -1381,7 +1511,7 @@
 (defn- assign-handoff-developer
   [{:keys [::db/conn] :as cfg}
    {:keys [::rpc/profile-id handoff-id email]}]
-  (let [handoff (or (db/exec-one! conn [sql:lock-handoff handoff-id]) (not-found!))]
+  (let [handoff (lock-handoff-context! cfg handoff-id)]
     (check-manager! cfg profile-id (:file-id handoff))
     (when (contains? #{"cancelled" "accepted"} (:status handoff))
       (review-failure! :handoff-not-assignable
@@ -1389,10 +1519,26 @@
                        :status (:status handoff)))
     (let [developer (resolve-developer! cfg conn {:email email
                                                   :file-id (:file-id handoff)})
-          updated   (db/exec-one! conn [sql:set-handoff-developer
-                                        (:id developer)
-                                        (ct/now)
-                                        handoff-id])]
+          changed?  (not= (:developer-id handoff) (:id developer))
+          updated   (if changed?
+                      (db/exec-one! conn [sql:set-handoff-developer
+                                          (:id developer)
+                                          (:id developer)
+                                          (:id developer)
+                                          (:id developer)
+                                          (ct/now)
+                                          handoff-id])
+                      handoff)]
+      (when changed?
+        (record-handoff-event! conn updated
+                               {:actor-id profile-id
+                                :event-type (if (:developer-id handoff)
+                                              :developer-reassigned
+                                              :developer-assigned)
+                                :from-status (:status handoff)
+                                :to-status (:status updated)
+                                :from-developer-id (:developer-id handoff)
+                                :to-developer-id (:developer-id updated)}))
       (-> (handoff->summary cfg conn updated)
           (rph/with-meta
             {::audit/props
@@ -1415,23 +1561,34 @@
 (defn- acknowledge-handoff
   [{:keys [::db/conn] :as cfg}
    {:keys [::rpc/profile-id handoff-id]}]
-  (let [handoff (or (db/exec-one! conn [sql:lock-handoff handoff-id]) (not-found!))]
+  (let [handoff (lock-handoff-context! cfg handoff-id)]
     (check-read! cfg profile-id (:file-id handoff))
     (when-not (= profile-id (:developer-id handoff))
       (not-found!))
-    (when-not (= "requested" (:status handoff))
+    (when-not (contains? #{"requested" "acknowledged"} (:status handoff))
       (review-failure! :handoff-not-requested
                        "only a requested handoff can be acknowledged"
                        :status (:status handoff)))
     (when (seq (handoff-blockers cfg conn handoff))
       (review-failure! :handoff-stale
                        "the handoff no longer points at the approved revision"))
-    (let [timestamp (ct/now)
-          updated   (db/exec-one! conn [sql:set-handoff-acknowledged
-                                        timestamp
-                                        profile-id
-                                        timestamp
-                                        handoff-id])]
+    (let [changed?  (= "requested" (:status handoff))
+          timestamp (ct/now)
+          updated   (if changed?
+                      (db/exec-one! conn [sql:set-handoff-acknowledged
+                                          timestamp
+                                          profile-id
+                                          timestamp
+                                          handoff-id])
+                      handoff)]
+      (when changed?
+        (record-handoff-event! conn updated
+                               {:actor-id profile-id
+                                :event-type :acknowledged
+                                :from-status "requested"
+                                :to-status "acknowledged"
+                                :from-developer-id (:developer-id handoff)
+                                :to-developer-id (:developer-id handoff)}))
       (-> (handoff->summary cfg conn updated)
           (rph/with-meta
             {::audit/props
@@ -1450,6 +1607,92 @@
   [cfg params]
   (assert-feature-enabled)
   (acknowledge-handoff cfg params))
+
+(defn- accept-handoff
+  [{:keys [::db/conn] :as cfg}
+   {:keys [::rpc/profile-id handoff-id]}]
+  (let [handoff (lock-handoff-context! cfg handoff-id)]
+    (check-read! cfg profile-id (:file-id handoff))
+    (when-not (= profile-id (:developer-id handoff))
+      (not-found!))
+    (when (seq (handoff-blockers cfg conn handoff))
+      (review-failure! :handoff-stale
+                       "the handoff no longer points at the approved revision"))
+    (when-not (contains? #{"acknowledged" "accepted"} (:status handoff))
+      (review-failure! :handoff-not-acknowledged
+                       "the assigned developer must acknowledge before acceptance"
+                       :status (:status handoff)))
+    (let [changed? (= "acknowledged" (:status handoff))
+          timestamp (ct/now)
+          updated (if changed?
+                    (db/exec-one! conn [sql:set-handoff-accepted timestamp
+                                        profile-id timestamp handoff-id])
+                    handoff)]
+      (when changed?
+        (record-handoff-event! conn updated
+                               {:actor-id profile-id
+                                :event-type :accepted
+                                :from-status "acknowledged"
+                                :to-status "accepted"
+                                :from-developer-id (:developer-id handoff)
+                                :to-developer-id (:developer-id handoff)}))
+      (-> (handoff->summary cfg conn updated)
+          (rph/with-meta
+            {::audit/props {:handoff-id handoff-id
+                            :file-id (:file-id handoff)
+                            :generation (:generation handoff)}})))))
+
+(sv/defmethod ::accept-logos-branch-handoff
+  "Accept an acknowledged Handoff as its currently assigned Developer.
+  This acceptance records receipt and never grants merge permission."
+  {::doc/added "2.20"
+   ::sm/params schema:handoff-id
+   ::sm/result schema:handoff
+   ::db/transaction true}
+  [cfg params]
+  (assert-feature-enabled)
+  (accept-handoff cfg params))
+
+(defn- cancel-handoff
+  [{:keys [::db/conn] :as cfg}
+   {:keys [::rpc/profile-id handoff-id]}]
+  (let [handoff (lock-handoff-context! cfg handoff-id)
+        authorized? (or (manager? cfg profile-id (:file-id handoff))
+                        (and (= profile-id (:created-by handoff))
+                             (files/has-edit-permissions?
+                              cfg profile-id (:file-id handoff))))]
+    (when-not authorized? (not-found!))
+    (cond
+      (= "cancelled" (:status handoff))
+      (handoff->summary cfg conn handoff)
+
+      (= "accepted" (:status handoff))
+      (review-failure! :handoff-terminal
+                       "an accepted handoff cannot be cancelled")
+
+      :else
+      (let [timestamp (ct/now)
+            updated (db/exec-one! conn [sql:set-handoff-cancelled timestamp
+                                        profile-id timestamp handoff-id])]
+        (record-handoff-event! conn updated
+                               {:actor-id profile-id
+                                :event-type :cancelled
+                                :from-status (:status handoff)
+                                :to-status "cancelled"
+                                :from-developer-id (:developer-id handoff)
+                                :to-developer-id (:developer-id handoff)})
+        (handoff->summary cfg conn updated)))))
+
+(sv/defmethod ::cancel-logos-branch-handoff
+  "Cancel a non-accepted Handoff as its creator with current Project edit
+  access, or as a current direct Project owner/admin."
+  {::doc/added "2.20"
+   ::sm/params schema:handoff-id
+   ::sm/result schema:handoff
+   ::db/transaction true}
+  [cfg params]
+  (assert-feature-enabled)
+  (cancel-handoff cfg params))
 
 (sv/defmethod ::get-logos-branch-handoff
   "Read one handoff with its derived staleness. A handoff the caller cannot
