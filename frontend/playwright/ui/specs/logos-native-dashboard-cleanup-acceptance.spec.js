@@ -2,6 +2,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { evidenceDirectory } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 test("authenticated Dashboard removes promotions and keeps product flows", async ({
   page,
@@ -76,6 +77,7 @@ test("authenticated Dashboard removes promotions and keeps product flows", async
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
   const auroraOff = await verifyDashboardCleanup("off");
   const auroraOffScreenshot = join(evidencePath, "dashboard-aurora-off.png");
   await page.screenshot({ path: auroraOffScreenshot, fullPage: true });

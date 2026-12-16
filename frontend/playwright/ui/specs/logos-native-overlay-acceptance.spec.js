@@ -5,6 +5,7 @@ import {
   evidenceDirectory,
   nativeOrigin,
 } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 test("authenticated native Dashboard overlay appearance and behavior", async ({
   page,
@@ -14,6 +15,7 @@ test("authenticated native Dashboard overlay appearance and behavior", async ({
   await chmod(r1c2EvidenceDirectory, 0o700);
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
 
   const pageErrors = [];
   const consoleErrors = [];

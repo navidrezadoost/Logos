@@ -5,6 +5,7 @@ import {
   evidenceDirectory,
   nativeOrigin,
 } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 function sanitizeDiagnostic(value) {
   return String(value)
@@ -42,6 +43,7 @@ async function createDisposableFile(page) {
     );
   }
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
 
   const rows = page.getByRole("article");
   const before = await rows.allInnerTexts();
