@@ -76,6 +76,11 @@
                          (swap! cache put-in-cache token profile-id (js/Date.now))
                          profile-id))))))))
 
+(defn bind-legacy-export-profile-id
+  "Replace the legacy body identity with the authenticated session identity."
+  [params profile-id]
+  (assoc params :profile-id profile-id))
+
 (defn require-profile-id
   "Like `resolve-profile-id`, but rejects anonymous callers."
   [token]

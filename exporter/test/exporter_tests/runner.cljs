@@ -10,6 +10,7 @@
    [cljs.test :as t]
    [clojure.string :as str]
    [clojure.tools.cli :refer [parse-opts]]
+   [exporter-tests.auth-test]
    [exporter-tests.export-artifact-test]
    [exporter-tests.export-shapes-test]
    [exporter-tests.http-test]
@@ -24,6 +25,7 @@
 
 (def test-namespaces
   ['exporter-tests.export-artifact-test
+   'exporter-tests.auth-test
    'exporter-tests.export-shapes-test
    'exporter-tests.http-test
    'exporter-tests.jobs-test
