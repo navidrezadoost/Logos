@@ -16,6 +16,7 @@
    [exporter-tests.handlers-test]
    [exporter-tests.http-test]
    [exporter-tests.jobs-test]
+   [exporter-tests.negative-control-test]
    [exporter-tests.renderer-svg-test]
    [exporter-tests.scheduler-test]
    [exporter-tests.shell-test]
@@ -44,6 +45,11 @@
 
 (assert (every? find-ns-obj test-namespaces)
         "test-namespaces contains a namespace that isn't required in runner.cljs")
+
+(def negative-control-namespaces
+  "Namespaces the default run skips. `--focus` accepts them so the negative
+  control script can run a failing namespace on purpose."
+  ['exporter-tests.negative-control-test])
 
 (defmethod t/report [:cljs.test/default :begin-test-var]
   [m]
@@ -138,9 +144,13 @@
       {:once (when once-fixtures {ns-key once-fixtures})
        :each (when each-fixtures {ns-key each-fixtures})})))
 
+(defn- focused-namespaces
+  []
+  (into test-namespaces negative-control-namespaces))
+
 (defn- selected-tests
   [{:keys [ns test]}]
-  (when-not (some #{ns} test-namespaces)
+  (when-not (some #{ns} (focused-namespaces))
     (fail! (str "Unknown test namespace: " ns)))
   (let [vars (vec (ns-test-vars ns))]
     (when (empty? vars)

@@ -40,6 +40,7 @@
     "lint:clj": "clj-kondo --fail-level error --parallel --lint src/ test/",
     "build:test": "clojure -M:dev:shadow-cljs compile test",
     "test": "pnpm run build:test && PENPOT_SECRET_KEY=${PENPOT_SECRET_KEY:-test-secret-key} node target/tests/test.js",
-    "test:quiet": "node ./scripts/test-quiet.js"
+    "test:quiet": "node ./scripts/test-quiet.js",
+    "test:negative-controls": "node ./scripts/test-negative-controls.js"
   }
 }

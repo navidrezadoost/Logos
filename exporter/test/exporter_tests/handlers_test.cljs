@@ -38,6 +38,43 @@
            {:type :authentication
             :code :authentication-required}))
 
+(defn- result
+  "Turns a handler promise into a value that names the outcome: the resolved
+  value, or the error code when the promise rejects."
+  [promise]
+  (-> promise
+      (p/then (fn [value] {:value value}))
+      (p/catch (fn [error]
+                 {:code (:code (ex-data error))}))))
+
+(defn- job-mocks
+  "Mocks for the job handlers' collaborators. `effects` records every job
+  operation the handlers start, and `jobs-calls` every direct call into the
+  job store. Both stay empty when the session check rejects first. A test
+  that pins these mocks reads them after the handler promises settle."
+  [{:keys [effects jobs-calls profile job-id resolver]}]
+  {'app.auth/resolve-profile-id resolver
+   'app.handlers.export/conform-params identity
+   'app.handlers.export/create-job! (fn [_ _]
+                                      (swap! effects conj :create)
+                                      (swap! jobs-calls conj :create)
+                                      (p/resolved {:job {:id job-id
+                                                         :profile-id profile}
+                                                   :resource {}
+                                                   :pending (p/resolved nil)}))
+   'app.jobs/lookup (fn [_]
+                      (swap! jobs-calls conj :lookup)
+                      nil)
+   'app.jobs/fetch (fn [_]
+                     (swap! effects conj :fetch)
+                     (swap! jobs-calls conj :fetch)
+                     (p/resolved {:id job-id
+                                  :profile-id profile}))
+   'app.jobs/cancel! (fn [_]
+                       (swap! effects conj :cancel)
+                       (swap! jobs-calls conj :cancel)
+                       (p/resolved nil))})
+
 (t/deftest unresolved-sessions-are-rejected-before-export-starts
   (t/async done
     (let [export-calls       (atom [])
@@ -98,56 +135,91 @@
 
 (t/deftest expired-session-cannot-create-fetch-or-cancel-export-jobs
   (t/async done
-    (let [revoked? (atom false)
-          fetches  (atom 0)
-          effects  (atom [])
-          profile  (uuid/next)
-          job-id   (uuid/next)
-          resolver (auth/create-profile-id-resolver
-                    (fn [_]
-                      (swap! fetches inc)
-                      (p/resolved (if @revoked? uuid/zero profile))))
-          result   (fn [promise]
-                     (-> promise
-                         (p/then (fn [value] {:value value}))
-                         (p/catch (fn [error]
-                                    {:code (:code (ex-data error))}))))
-          requests (with-redefs [auth/resolve-profile-id resolver
-                                 export/conform-params identity
-                                 export/create-job! (fn [_ _]
-                                                      (swap! effects conj :create)
-                                                      (p/resolved {:job {:id job-id
-                                                                         :profile-id profile}
-                                                                   :resource {}
-                                                                   :pending (p/resolved nil)}))
-                                 jobs/lookup (constantly nil)
-                                 jobs/fetch (fn [_]
-                                              (swap! effects conj :fetch)
-                                              (p/resolved {:id job-id
-                                                           :profile-id profile}))
-                                 jobs/cancel! (fn [_]
-                                                (swap! effects conj :cancel)
-                                                (p/resolved nil))]
-                     (let [primed (result (auth/require-profile-id "session-token"))]
-                       (reset! revoked? true)
-                       (into [primed]
-                             (map result
-                                  [(job-handlers/create {:request/auth-token "session-token"
-                                                         :request/params {:cmd :export-shapes}})
-                                   (job-handlers/fetch {:request/auth-token "session-token"}
-                                                       job-id)
-                                   (job-handlers/cancel {:request/auth-token "session-token"}
-                                                        job-id)]))))]
-      (-> (p/all requests)
+    (let [revoked?   (atom false)
+          fetches    (atom 0)
+          effects    (atom [])
+          profile    (uuid/next)
+          job-id     (uuid/next)
+          resolver   (auth/create-profile-id-resolver
+                      (fn [_]
+                        (swap! fetches inc)
+                        (p/resolved (if @revoked? uuid/zero profile))))
+          jobs-calls (atom [])
+          mocks      (job-mocks {:effects effects
+                                 :jobs-calls jobs-calls
+                                 :profile profile
+                                 :job-id job-id
+                                 :resolver resolver})
+          requests   (h/pinned
+                      mocks
+                      (fn []
+                        ;; The primed call is answered while the session is
+                        ;; still valid. The three handlers start after the
+                        ;; revocation, so the backend check answers anonymous.
+                        (let [primed (result (auth/require-profile-id "session-token"))]
+                          (reset! revoked? true)
+                          (p/all
+                           (into [primed]
+                                 (map result
+                                      [(job-handlers/create
+                                        {:request/auth-token "session-token"
+                                         :request/params {:cmd :export-shapes}})
+                                       (job-handlers/fetch
+                                        {:request/auth-token "session-token"}
+                                        job-id)
+                                       (job-handlers/cancel
+                                        {:request/auth-token "session-token"}
+                                        job-id)]))))))]
+      ;; The mocks stay pinned until every handler promise settles. The
+      ;; handlers call their collaborators after they return, so a
+      ;; `with-redefs` around this form would restore the real vars before
+      ;; the continuations run and the checks below could not see a job
+      ;; operation.
+      (-> requests
           (p/then (fn [results]
                     (t/is (= {:value profile} (first results)))
                     (t/is (= (vec (repeat 3 {:code :authentication-required}))
                              (subvec results 1)))
                     (t/is (= 4 @fetches))
                     (t/is (empty? @effects))
+                    (t/is (empty? @jobs-calls))
                     (h/finish! done)))
           (p/catch (fn [error]
                      (t/is false (str "job authorization test failed: " error))
+                     (h/finish! done)))))))
+
+(t/deftest job-mocks-record-operations-that-run-after-the-check
+  (t/async done
+    (let [effects    (atom [])
+          jobs-calls (atom [])
+          profile    (uuid/next)
+          job-id     (uuid/next)
+          mocks      (job-mocks {:effects effects
+                                 :jobs-calls jobs-calls
+                                 :profile profile
+                                 :job-id job-id
+                                 :resolver (fn [_] (p/resolved profile))})]
+      ;; Control for the two tests above: with a valid session the same
+      ;; pinned mocks record the job operations the handlers start after the
+      ;; session check resolves. The `empty?` assertions above therefore fail
+      ;; when an unexpected job operation runs.
+      (-> (h/pinned
+           mocks
+           (fn []
+             (p/all
+              [(job-handlers/create
+                {:request/auth-token "session-token"
+                 :request/params {:cmd :export-shapes}})
+               (job-handlers/cancel {:request/auth-token "session-token"} job-id)
+               (job-handlers/fetch {:request/auth-token "session-token"} job-id)])))
+          (p/then (fn [_]
+                    (t/is (= {:create 1 :cancel 1 :fetch 3}
+                             (frequencies @effects)))
+                    (t/is (= {:create 1 :lookup 1 :cancel 1 :fetch 3}
+                             (frequencies @jobs-calls)))
+                    (h/finish! done)))
+          (p/catch (fn [error]
+                     (t/is false (str "job mock control failed: " error))
                      (h/finish! done)))))))
 
 (t/deftest expired-session-holds-while-the-backend-check-is-in-flight
@@ -174,62 +246,40 @@
                            (@resolve* profile-id))
                          (swap! answered + (count @pending))
                          (reset! pending []))
-            result     (fn [promise]
-                         (-> promise
-                             (p/then (fn [value] {:value value}))
-                             (p/catch (fn [error]
-                                        {:code (:code (ex-data error))}))))
             jobs-calls (atom [])
-            calls      (with-redefs
-                         [auth/resolve-profile-id (fn [token]
-                                                    (p/fmap (fn [_] nil) (enqueue token)))
-                          export/conform-params   identity
-                          export/create-job!      (fn [_ _]
-                                                    (swap! effects conj :create)
-                                                    (swap! jobs-calls conj :create)
-                                                    (p/resolved
-                                                     {:job {:id job-id
-                                                            :profile-id profile}
-                                                      :resource {}
-                                                      :pending (p/resolved nil)}))
-                          jobs/lookup             (fn [_]
-                                                    (swap! jobs-calls conj :lookup)
-                                                    nil)
-                          jobs/fetch              (fn [_]
-                                                    (swap! effects conj :fetch)
-                                                    (swap! jobs-calls conj :fetch)
-                                                    (p/resolved
-                                                     {:id job-id
-                                                      :profile-id profile}))
-                          jobs/cancel!            (fn [_]
-                                                    (swap! effects conj :cancel)
-                                                    (swap! jobs-calls conj :cancel)
-                                                    (p/resolved nil))]
-                         (let [requests [(result (job-handlers/create
-                                                  {:request/auth-token "session-token"
-                                                   :request/params {:cmd :export-shapes}}))
-                                         (result (job-handlers/fetch
-                                                  {:request/auth-token "session-token"}
-                                                  job-id))
-                                         (result (job-handlers/cancel
-                                                  {:request/auth-token "session-token"}
-                                                  job-id))]]
-                           ;; The three handlers reach the backend check on the
-                           ;; next turn, one check each. The expired session
-                           ;; then answers every check still waiting.
-                           (.queueMicrotask
-                            js/globalThis
-                            (fn []
-                              (t/is (= 3 @started))
-                              (t/is (= 3 (count @pending)))
-                              (answer uuid/zero)
-                              (t/is (= 3 @answered))))
-                           ;; The mocks are no longer installed here. The
-                           ;; handlers captured their variable references, so a
-                           ;; job effect that ran after the check would still
-                           ;; show up in `effects` and `jobs-calls`.
-                           requests))]
-        (-> (p/all calls)
+            mocks      (job-mocks
+                        {:effects effects
+                         :jobs-calls jobs-calls
+                         :profile profile
+                         :job-id job-id
+                         :resolver (fn [token]
+                                     (p/fmap (fn [_] nil) (enqueue token)))})
+            requests   (h/pinned
+                        mocks
+                        (fn []
+                          (let [calls [(result (job-handlers/create
+                                                {:request/auth-token "session-token"
+                                                 :request/params {:cmd :export-shapes}}))
+                                       (result (job-handlers/fetch
+                                                {:request/auth-token "session-token"}
+                                                job-id))
+                                       (result (job-handlers/cancel
+                                                {:request/auth-token "session-token"}
+                                                job-id))]]
+                            ;; The three handlers reach the backend check on
+                            ;; the next turn, one check each. The expired
+                            ;; session then answers every check still waiting.
+                            (.queueMicrotask
+                             js/globalThis
+                             (fn []
+                               (t/is (= 3 @started))
+                               (t/is (= 3 (count @pending)))
+                               (answer uuid/zero)
+                               (t/is (= 3 @answered))))
+                            (p/all calls))))]
+        ;; The mocks stay pinned until every handler promise settles, so the
+        ;; checks below see any job operation that runs after the check.
+        (-> requests
             (p/then (fn [results]
                       (t/is (= (vec (repeat 3 {:code :authentication-required}))
                                results))
