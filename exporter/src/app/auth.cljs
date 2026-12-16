@@ -48,7 +48,6 @@
   [token]
   (let [uri     (rpc-uri)
         headers #js {"Content-Type" "application/transit+json"
-                     "X-Client" "exporter"
                      "X-Shared-Key" (str "exporter " cf/management-key)
                      "Cookie"       (str "auth-token=" token)}]
     (->> (p/do (http/fetch uri #js {:method "POST" :headers headers :body (t/encode-str {})}))
@@ -77,70 +76,10 @@
                          (swap! cache put-in-cache token profile-id (js/Date.now))
                          profile-id))))))))
 
-(defn profile-id-for-legacy-export
-  "Use only the resolved session identity for legacy export ownership.
-
-  The legacy request body historically carried a profile id for pub/sub. It
-  must not select the owner of the persisted job or its notifications."
-  [profile-id]
-  (or profile-id uuid/zero))
-
-(defn anonymous-share-exports
-  "Return the export pages that must be authorized for an anonymous request."
-  [{:keys [cmd exports]}]
-  (when (= cmd :export-shapes)
-    (let [share-exports (filter :share-id exports)]
-      (when (and (= (count exports) (count share-exports))
-                 (seq share-exports))
-        (distinct (map #(select-keys % [:file-id :page-id :share-id])
-                       share-exports))))))
-
-(defn- authorize-share-page
-  [token {:keys [file-id page-id share-id]}]
-  (let [uri     (-> (cf/get-internal-uri)
-                    (u/ensure-path-slash)
-                    (u/join "api/rpc/command/get-page")
-                    (str))
-        headers #js {"Content-Type" "application/transit+json"
-                     "X-Client" "exporter"
-                     "X-Shared-Key" (str "exporter " cf/management-key)
-                     "Cookie" (str "auth-token=" token)}
-        params  (t/encode-str {:file-id file-id
-                               :page-id page-id
-                               :share-id share-id})]
-    (->> (p/do (http/fetch uri #js {:method "POST" :headers headers :body params}))
-         (p/mcat (fn [^js resp]
-                   (let [status (.-status resp)]
-                     (->> (.cancel (.-body resp))
-                          (p/mcat (fn [_]
-                                    (if (= 200 status)
-                                      (p/resolved true)
-                                      (ex/raise :type :not-found
-                                                :code :object-not-found
-                                                :hint "object not found")))))))))))
-
-(defn resolve-export-profile-id
-  "Resolve legacy job ownership from the session or a checked anonymous share.
-
-  Guest exports are supported only when the Backend confirms every requested
-  page through its existing share-link permission path."
-  [token params]
-  (->> (resolve-profile-id token)
-       (p/mcat (fn [profile-id]
-                 (if profile-id
-                   (p/resolved profile-id)
-                   (let [share-exports (anonymous-share-exports params)]
-                     (when-not (seq share-exports)
-                       (ex/raise :type :authentication
-                                 :code :authentication-required
-                                 :hint "no valid session or authorized share link"))
-                     (->> (reduce (fn [pending export]
-                                    (p/mcat pending
-                                            (fn [_]
-                                              (authorize-share-page nil export))))
-                                  (p/resolved nil)
-                                  share-exports)
-                          (p/fmap (constantly (profile-id-for-legacy-export nil))))))))))
+(defn bind-legacy-export-profile-id
+  "Replace the legacy body identity with the authenticated session identity."
+  [params profile-id]
+  (assoc params :profile-id profile-id))
 
 (defn require-profile-id
   "Like `resolve-profile-id`, but rejects anonymous callers."

@@ -92,9 +92,10 @@
   [{:keys [:request/params :request/auth-token] :as exchange}]
   (let [{:keys [cmd wait] :as params} (export/conform-params params)]
     (l/debug :hint "process-request" :cmd cmd)
-    (->> (auth/resolve-export-profile-id auth-token params)
+    (->> (auth/require-profile-id auth-token)
          (p/mcat (fn [profile-id]
-                   (export/export! auth-token (assoc params :profile-id profile-id))))
+                   (export/export! auth-token
+                                   (auth/bind-legacy-export-profile-id params profile-id))))
          (p/mcat (fn [{:keys [resource pending]}]
                    (if wait
                      (p/fmap (fn [resource]

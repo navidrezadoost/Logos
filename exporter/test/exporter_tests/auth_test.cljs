@@ -8,30 +8,23 @@
   (:require
    [app.auth :as auth]
    [app.common.uuid :as uuid]
-   [cljs.test :as t]))
+   [cljs.test :as t :include-macros true]
+   [promesa.core :as p]))
 
-(defn- export-entry
-  [& {:keys [share-id]}]
-  {:file-id (uuid/next)
-   :page-id (uuid/next)
-   :share-id share-id})
+(t/deftest legacy-export-requires-an-authenticated-session
+  (t/async done
+    (-> (auth/require-profile-id nil)
+        (p/then (fn [_]
+                  (t/is false "A missing session must be rejected")
+                  (done)))
+        (p/catch (fn [error]
+                   (t/is (= :authentication-required (:code (ex-data error))))
+                   (done))))))
 
-(t/deftest legacy-export-ownership-uses-only-the-session-profile
-  (let [attacker-profile (uuid/next)]
-    (t/is (= uuid/zero (auth/profile-id-for-legacy-export nil)))
-    (t/is (= attacker-profile
-             (auth/profile-id-for-legacy-export attacker-profile)))))
-
-(t/deftest anonymous-legacy-export-requires-share-links-on-every-entry
-  (let [share-id (uuid/next)
-        shared   (export-entry :share-id share-id)
-        private  (export-entry)]
-    (t/is (= [{:file-id (:file-id shared)
-               :page-id (:page-id shared)
-               :share-id share-id}]
-             (vec (auth/anonymous-share-exports
-                   {:cmd :export-shapes :exports [shared]}))))
-    (t/is (nil? (auth/anonymous-share-exports
-                 {:cmd :export-shapes :exports [shared private]})))
-    (t/is (nil? (auth/anonymous-share-exports
-                 {:cmd :export-frames :exports [shared]})))))
+(t/deftest legacy-export-identity-overrides-the-request-body
+  (let [authenticated-profile (uuid/next)
+        forged-profile        (uuid/next)
+        params                {:profile-id forged-profile :cmd :export-shapes}]
+    (t/is (= authenticated-profile
+             (:profile-id (auth/bind-legacy-export-profile-id
+                           params authenticated-profile))))))

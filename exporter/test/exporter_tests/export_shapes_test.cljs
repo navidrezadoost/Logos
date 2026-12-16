@@ -29,7 +29,3 @@
   (let [parts (export-shapes/prepare-exports (exports 120 :png 1) "token" false)]
     (t/is (= 3 (count parts)))
     (t/is (= [50 50 20] (mapv (comp count :objects) parts)))))
-
-(t/deftest anonymous-share-render-uses-an-empty-session-token
-  (let [params (first (export-shapes/prepare-exports (exports 1 :png 1) nil false))]
-    (t/is (= "" (:token params)))))
