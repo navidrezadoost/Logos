@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { evidenceDirectory } from "../../logos-native-test-paths.js";
+import { completeOnboardingIfPresent } from "../../helpers/native-onboarding.js";
 
 function projectArticle(page, name) {
   return page
@@ -197,6 +198,7 @@ test("authenticated Aurora project cards adapt to content width", async ({
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("dashboard-header").waitFor({ timeout: 30000 });
+  await completeOnboardingIfPresent(page);
   await expect(page.locator('[data-logos-appearance="aurora"]')).toHaveCount(0);
 
   const grid = page.getByTestId("project-cards");
