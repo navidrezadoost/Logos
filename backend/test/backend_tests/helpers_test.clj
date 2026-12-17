@@ -22,6 +22,52 @@
   [^String s]
   (.getBytes s "UTF-8"))
 
+(t/deftest database-reset-orders-project-before-organization
+  (let [ordered (th/order-reset-tables
+                 ["logos_organization" "project" "profile"]
+                 [{:child-table "project"
+                   :parent-table "logos_organization"
+                   :deferrable false
+                   :delete-action "r"}])]
+    (t/is (< (.indexOf ordered "project")
+             (.indexOf ordered "logos_organization")))))
+
+(t/deftest database-reset-defers-deferrable-no-action-cycle
+  (let [ordered (th/order-reset-tables
+                 ["logos_organization" "profile" "project"]
+                 [{:child-table "project"
+                   :parent-table "logos_organization"
+                   :deferrable false
+                   :delete-action "r"}
+                  {:child-table "logos_organization"
+                   :parent-table "profile"
+                   :deferrable true
+                   :delete-action "n"}
+                  {:child-table "profile"
+                   :parent-table "project"
+                   :deferrable true
+                   :delete-action "a"}])]
+    (t/is (< (.indexOf ordered "project")
+             (.indexOf ordered "logos_organization")))
+    (t/is (< (.indexOf ordered "logos_organization")
+             (.indexOf ordered "profile")))))
+
+(t/deftest database-reset-refuses-cyclic-foreign-key-order
+  (let [error (try
+                (th/order-reset-tables ["first" "second"]
+                                       [{:child-table "first"
+                                         :parent-table "second"
+                                         :deferrable false
+                                         :delete-action "a"}
+                                        {:child-table "second"
+                                         :parent-table "first"
+                                         :deferrable false
+                                         :delete-action "a"}])
+                nil
+                (catch clojure.lang.ExceptionInfo cause cause))]
+    (t/is (= :test-database-reset-cyclic-foreign-keys
+             (:code (ex-data error))))))
+
 ;; --- DEFAULTS (ZERO ARGUMENTS)
 
 (t/deftest make-dummy-request-zero-args-uses-defaults

@@ -15,6 +15,7 @@
    [app.auth :as auth]
    [app.common.flags :as flags]
    [app.common.json :as json]
+   [app.common.transit :as tr]
    [app.common.uri :as u]
    [app.common.uuid :as uuid]
    [app.config :as cf]
@@ -37,18 +38,72 @@
    [integrant.core :as ig]
    [java-http-clj.core :as jhttp])
   (:import
-   java.io.StringWriter))
+   java.io.StringWriter
+   java.net.URI
+   java.sql.DriverManager))
 
 ;; ---------------------------------------------------------------------------
 ;; Isolated runtime
 ;; ---------------------------------------------------------------------------
 
-(def ^:private db-uri "postgresql://127.0.0.1:5544/penpot_p013b_r2")
-(def ^:private db-username "navidrezadoost")
-(def ^:private db-password "")
-(def ^:private redis-uri "redis://127.0.0.1:6379/13")
-(def ^:private http-port 34521)
+(def ^:private db-uri
+  (or (System/getenv "PENPOT_P016_HTTP_DATABASE_URI")
+      (System/getenv "PENPOT_TEST_DATABASE_URI")))
+(def ^:private db-username
+  (or (System/getenv "PENPOT_P016_HTTP_DATABASE_USERNAME")
+      (System/getenv "PENPOT_TEST_DATABASE_USERNAME")
+      "penpot"))
+(def ^:private db-password
+  (or (System/getenv "PENPOT_P016_HTTP_DATABASE_PASSWORD")
+      (System/getenv "PENPOT_TEST_DATABASE_PASSWORD")
+      ""))
+(def ^:private redis-uri
+  (or (System/getenv "PENPOT_P016_HTTP_REDIS_URI")
+      (System/getenv "PENPOT_TEST_REDIS_URI")))
+(def ^:private http-port
+  (Long/parseLong (or (System/getenv "PENPOT_P016_HTTP_PORT") "34521")))
+(def ^:private expected-database
+  (System/getenv "PENPOT_P016_HTTP_EXPECTED_DATABASE"))
+(def ^:private expected-postgres-port
+  (some-> (System/getenv "PENPOT_P016_HTTP_EXPECTED_DATABASE_PORT")
+          Long/parseLong))
+(def ^:private expected-redis-uri
+  (System/getenv "PENPOT_P016_HTTP_EXPECTED_REDIS_URI"))
 (def ^:private base-uri (str "http://127.0.0.1:" http-port))
+
+(defn- validate-isolated-target!
+  "Check the explicit disposable target before startup can run migrations or
+  destructive HTTP fixtures."
+  []
+  (let [authorized-uri (System/getenv "PENPOT_TEST_DATABASE_URI")]
+    (when-not (and (= "true" (System/getenv "PENPOT_TEST_DATABASE_DISPOSABLE"))
+                   (string? db-uri)
+                   (= authorized-uri db-uri)
+                   (string? expected-redis-uri)
+                   (string? redis-uri)
+                   (= expected-redis-uri redis-uri)
+                   (= (System/getenv "PENPOT_TEST_REDIS_URI") redis-uri)
+                   (some? expected-database)
+                   (pos? (or expected-postgres-port 0))
+                   (= expected-database
+                      (some-> db-uri (URI.) .getPath (str/replace #"^/" "")))
+                   (= expected-postgres-port
+                      (some-> db-uri (URI.) .getPort)))
+      (throw (ex-info "Handoff HTTP tests require an explicitly authorized matching disposable database and Valkey URI"
+                      {:code :test-target-not-authorized})))
+    (with-open [conn (DriverManager/getConnection (str "jdbc:" db-uri)
+                                                  db-username db-password)
+                stmt (.createStatement conn)
+                rs (.executeQuery stmt
+                                  "SELECT current_database() AS database,
+                                          current_user AS username,
+                                          inet_server_port() AS port")]
+      (when-not (.next rs)
+        (throw (ex-info "Could not verify the Handoff HTTP database identity" {})))
+      (th/assert-test-database-authorization!
+       (.getString rs "database")
+       (.getString rs "username")
+       (.getInt rs "port")))))
 
 (def ^:private review-flags
   [:enable-quotes
@@ -94,6 +149,7 @@
 
 (defn- init-runtime
   [next]
+  (validate-isolated-target!)
   (with-redefs [cf/flags (flags/parse flags/default review-flags)
                 app.common.features/get-enabled-features
                 (fn [& _] app.common.features/supported-features)
@@ -104,6 +160,7 @@
           _      (ig/load-namespaces raw)
           system (-> (ig/expand raw) (ig/init))]
       (try
+        (th/verify-test-database-authorization! (:app.db/pool system))
         (binding [th/*system* system
                   th/*pool*   (:app.db/pool system)]
           (next))
@@ -113,21 +170,9 @@
 (t/use-fixtures :once init-runtime)
 
 (defn- reset-database
-  "TRUNCATE ... CASCADE is order independent; a RESTRICT foreign key links
-  project to logos_organization."
   [next]
-  (th/verify-test-database-authorization! th/*pool*)
-  (db/transact! th/*pool*
-                (fn [conn]
-                  (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])
-                  (db/exec! conn ["DO $$ DECLARE t text; BEGIN
-                                     FOR t IN SELECT table_name
-                                                FROM information_schema.tables
-                                               WHERE table_schema = 'public'
-                                                 AND table_name <> 'migrations'
-                                     LOOP EXECUTE format('TRUNCATE TABLE %I CASCADE', t);
-                                     END LOOP; END $$;"])))
-  (next))
+  (validate-isolated-target!)
+  (th/database-reset next))
 
 (t/use-fixtures :each (th/serial reset-database th/clean-storage))
 
@@ -192,6 +237,27 @@
                                  :cookie cookie})]
      (assoc response :data (read-json (:body response))))))
 
+(defn- update-file-request
+  [client cookie file-id changes]
+  (let [file (:data (rpc client cookie "get-file" {:id file-id}))
+        body {:id (if (uuid? file-id)
+                    file-id
+                    (java.util.UUID/fromString file-id))
+              :session-id (uuid/next)
+              :revn (:revn file)
+              :vern (:vern file)
+              :changes changes}
+        response (jhttp/send {:method :post
+                              :uri (str base-uri "/api/rpc/command/update-file")
+                              :headers {"accept" "application/json"
+                                        "content-type" "application/transit+json"
+                                        "x-client" "penpot-test"
+                                        "cookie" cookie}
+                              :body (tr/encode-str body {:type :json})
+                              :timeout 20000}
+                             {:client client :as :string})]
+    (assoc response :data (read-json (:body response)))))
+
 (defn- login!
   [client email password]
   (let [response (send-request client
@@ -232,8 +298,8 @@
         ledger   (db-exec-one! "SELECT count(*) AS n FROM migrations")
         latest   (db-exec-one!
                   "SELECT step FROM migrations ORDER BY step DESC LIMIT 1")]
-    (t/is (= "5544" (:port identity)))
-    (t/is (= "penpot_p013b_r2" (:database identity)))
+    (t/is (= (str expected-postgres-port) (:port identity)))
+    (t/is (= expected-database (:database identity)))
     (t/is (= (count app.migrations/migrations) (:n ledger)))
     (t/is (= (:name (last app.migrations/migrations)) (:step latest)))
     (t/is (zero? (:n (db-exec-one!
@@ -319,6 +385,222 @@
       ;; The backend audit layer recorded the review commands.
       (t/is (some #(= "create-logos-branch-review" (:name %)) @audit-events))
       (t/is (some #(= "approve-logos-branch-review" (:name %)) @audit-events)))))
+
+(t/deftest handoff-http-acceptance-and-merge-gate
+  (let [client-a (http-client)
+        client-b (http-client)
+        client-c (http-client)
+        client-d (http-client)
+        client-e (http-client)
+        a (create-profile! 11 "handoff-http-a@example.com")
+        b (create-profile! 12 "handoff-http-b@example.com")
+        c (create-profile! 13 "handoff-http-c@example.com")
+        d (create-profile! 14 "handoff-http-d@example.com")
+        e (create-profile! 15 "handoff-http-e@example.com")
+        cookie-a (:cookie (login! client-a (:email a) password))
+        cookie-b (:cookie (login! client-b (:email b) password))
+        cookie-c (:cookie (login! client-c (:email c) password))
+        cookie-d (:cookie (login! client-d (:email d) password))
+        cookie-e (:cookie (login! client-e (:email e) password))
+        org-id (get-in (rpc client-a cookie-a "create-logos-organization"
+                            {:name "Handoff HTTP Org" :description nil})
+                       [:data :id])
+        project-id (get-in (rpc client-a cookie-a
+                                "create-logos-organization-project"
+                                {:organization-id org-id
+                                 :team-id (:default-team-id a)
+                                 :name "Handoff HTTP Project"})
+                           [:data :id])
+        file-id (get-in (rpc client-a cookie-a "create-file"
+                            {:project-id project-id :name "handoff-main"})
+                        [:data :id])
+        branch (rpc client-a cookie-a "create-logos-branch"
+                    {:file-id file-id :name "handoff-feature"})
+        branch-id (get-in branch [:data :id])
+        branch-file-id (get-in branch [:data :branch-file-id])]
+    (doseq [[profile role] [[b "project-owner"] [c "project-editor"]
+                            [d "project-admin"] [e "project-editor"]]]
+      (t/is (= 200 (:status (rpc client-a cookie-a
+                                 "update-logos-organization-project-grant"
+                                 {:project-id project-id :email (:email profile)
+                                  :role role})))))
+    (let [page-id (-> (rpc client-a cookie-a "get-file" {:id branch-file-id})
+                      :data :data :pages first)
+          edit (update-file-request client-a cookie-a branch-file-id
+                                    [{:type :mod-page :id (->uuid page-id)
+                                      :name "handoff reviewed change"}])]
+      (t/is (= 200 (:status edit)) (pr-str edit)))
+    (let [review (-> (rpc client-a cookie-a "create-logos-branch-review"
+                          {:source-branch-id branch-id :target-branch-id file-id})
+                     :data)]
+      (t/is (= 200 (:status (rpc client-a cookie-a
+                                 "assign-logos-branch-review-reviewer"
+                                 {:review-id (:id review) :email (:email b)}))))
+      (t/is (= 200 (:status (rpc client-b cookie-b
+                                 "approve-logos-branch-review"
+                                 {:review-id (:id review)
+                                  :generation (:generation review)}))))
+      (let [handoff (-> (rpc client-a cookie-a "create-logos-branch-handoff"
+                             {:review-id (:id review) :spec "Reviewed work"})
+                        :data)
+            handoff-id (:id handoff)]
+        (t/is (= 200 (:status (rpc client-a cookie-a
+                                   "assign-logos-branch-handoff-developer"
+                                   {:handoff-id handoff-id :email (:email c)}))))
+        (let [early (rpc client-c cookie-c "accept-logos-branch-handoff"
+                         {:handoff-id handoff-id})]
+          (t/is (= 400 (:status early)))
+          (t/is (= "handoff-not-acknowledged"
+                   (get-in early [:data :code]))))
+        (t/is (= 404 (:status (rpc client-d cookie-d
+                                   "accept-logos-branch-handoff"
+                                   {:handoff-id handoff-id}))))
+        (let [blocked (rpc client-a cookie-a
+                           "merge-approved-logos-branch-review"
+                           {:review-id (:id review)
+                            :generation (:generation review)})]
+          (t/is (= 400 (:status blocked)) (pr-str blocked))
+          (t/is (= "handoff-not-accepted" (get-in blocked [:data :code]))))
+        (t/is (= 200 (:status (rpc client-c cookie-c
+                                   "acknowledge-logos-branch-handoff"
+                                   {:handoff-id handoff-id}))))
+        (t/is (= 200 (:status (rpc client-a cookie-a
+                                   "assign-logos-branch-handoff-developer"
+                                   {:handoff-id handoff-id :email (:email e)}))))
+        (let [row (db-exec-one! "SELECT status, acknowledged_at, acknowledged_by
+                                   FROM logos_branch_handoff WHERE id = ?"
+                                (->uuid handoff-id))]
+          (t/is (= "requested" (:status row)))
+          (t/is (nil? (:acknowledged-at row)))
+          (t/is (nil? (:acknowledged-by row))))
+        (t/is (= 404 (:status (rpc client-c cookie-c
+                                   "accept-logos-branch-handoff"
+                                   {:handoff-id handoff-id}))))
+        (t/is (= 200 (:status (rpc client-a cookie-a
+                                   "cancel-logos-branch-handoff"
+                                   {:handoff-id handoff-id}))))
+        (let [events-before (:n (db-exec-one!
+                                "SELECT count(*) AS n FROM logos_branch_handoff_event
+                                  WHERE handoff_id = ?"
+                                (->uuid handoff-id)))]
+          (t/is (= 200 (:status (rpc client-a cookie-a
+                                     "cancel-logos-branch-handoff"
+                                     {:handoff-id handoff-id}))))
+          (t/is (= events-before
+                   (:n (db-exec-one!
+                        "SELECT count(*) AS n FROM logos_branch_handoff_event
+                          WHERE handoff_id = ?"
+                        (->uuid handoff-id))))))
+        (let [replacement (-> (rpc client-a cookie-a
+                                   "create-logos-branch-handoff"
+                                   {:review-id (:id review)
+                                    :spec "Replacement work"})
+                              :data)
+              replacement-id (:id replacement)]
+          (t/is (= 200 (:status (rpc client-a cookie-a
+                                     "assign-logos-branch-handoff-developer"
+                                     {:handoff-id replacement-id
+                                      :email (:email e)}))))
+          (let [early (rpc client-e cookie-e "accept-logos-branch-handoff"
+                           {:handoff-id replacement-id})]
+            (t/is (= 400 (:status early)))
+            (t/is (= "handoff-not-acknowledged"
+                     (get-in early [:data :code]))))
+          (t/is (= 200 (:status (rpc client-e cookie-e
+                                     "acknowledge-logos-branch-handoff"
+                                     {:handoff-id replacement-id}))))
+          (t/is (= 200 (:status (rpc client-e cookie-e
+                                     "accept-logos-branch-handoff"
+                                     {:handoff-id replacement-id}))))
+          (let [row (db-exec-one!
+                     "SELECT accepted_by, status FROM logos_branch_handoff
+                       WHERE id = ?"
+                     (->uuid replacement-id))
+                merged (rpc client-a cookie-a
+                            "merge-approved-logos-branch-review"
+                            {:review-id (:id review)
+                             :generation (:generation review)})]
+            (t/is (= "accepted" (:status row)))
+            (t/is (= (:id e) (:accepted-by row)))
+            (t/is (= 200 (:status merged)) (pr-str merged))
+            (t/is (= "ok" (get-in merged [:data :status])))))))))
+
+(t/deftest handoff-becomes-stale-after-review-generation-advances-over-http
+  (let [client-a (http-client)
+        client-b (http-client)
+        client-c (http-client)
+        a (create-profile! 31 "handoff-stale-a@example.com")
+        b (create-profile! 32 "handoff-stale-b@example.com")
+        c (create-profile! 33 "handoff-stale-c@example.com")
+        cookie-a (:cookie (login! client-a (:email a) password))
+        cookie-b (:cookie (login! client-b (:email b) password))
+        cookie-c (:cookie (login! client-c (:email c) password))
+        org-id (get-in (rpc client-a cookie-a "create-logos-organization"
+                            {:name "Handoff Stale Org" :description nil})
+                       [:data :id])
+        project-id (get-in (rpc client-a cookie-a
+                                "create-logos-organization-project"
+                                {:organization-id org-id
+                                 :team-id (:default-team-id a)
+                                 :name "Handoff Stale Project"})
+                           [:data :id])
+        file-id (get-in (rpc client-a cookie-a "create-file"
+                            {:project-id project-id :name "handoff-stale-main"})
+                        [:data :id])
+        branch (rpc client-a cookie-a "create-logos-branch"
+                    {:file-id file-id :name "handoff-stale-feature"})
+        branch-id (get-in branch [:data :id])
+        branch-file-id (get-in branch [:data :branch-file-id])
+        page-id (-> (rpc client-a cookie-a "get-file" {:id branch-file-id})
+                    :data :data :pages first)]
+    (doseq [[profile role] [[b "project-owner"] [c "project-editor"]]]
+      (t/is (= 200 (:status (rpc client-a cookie-a
+                                 "update-logos-organization-project-grant"
+                                 {:project-id project-id :email (:email profile)
+                                  :role role})))))
+    (let [edit (update-file-request client-a cookie-a branch-file-id
+                                    [{:type :mod-page :id (->uuid page-id)
+                                      :name "approved revision"}])]
+      (t/is (= 200 (:status edit)) (pr-str edit)))
+    (let [review (-> (rpc client-a cookie-a "create-logos-branch-review"
+                          {:source-branch-id branch-id :target-branch-id file-id})
+                     :data)]
+      (t/is (= 200 (:status (rpc client-a cookie-a
+                                 "assign-logos-branch-review-reviewer"
+                                 {:review-id (:id review) :email (:email b)}))))
+      (t/is (= 200 (:status (rpc client-b cookie-b
+                                 "approve-logos-branch-review"
+                                 {:review-id (:id review)
+                                  :generation (:generation review)}))))
+      (let [handoff (-> (rpc client-a cookie-a "create-logos-branch-handoff"
+                             {:review-id (:id review) :spec "Pinned handoff"})
+                        :data)
+            handoff-id (:id handoff)]
+        (t/is (= 200 (:status (rpc client-a cookie-a
+                                   "assign-logos-branch-handoff-developer"
+                                   {:handoff-id handoff-id :email (:email c)}))))
+        (t/is (= 200 (:status (rpc client-c cookie-c
+                                   "acknowledge-logos-branch-handoff"
+                                   {:handoff-id handoff-id}))))
+        (let [edit (update-file-request client-a cookie-a branch-file-id
+                                        [{:type :mod-page :id (->uuid page-id)
+                                          :name "new revision after approval"}])]
+          (t/is (= 200 (:status edit)) (pr-str edit)))
+        (let [resubmitted (rpc client-a cookie-a "resubmit-logos-branch-review"
+                               {:review-id (:id review)})
+              current (rpc client-a cookie-a "get-logos-branch-handoff"
+                           {:handoff-id handoff-id})
+              accepted (rpc client-c cookie-c "accept-logos-branch-handoff"
+                            {:handoff-id handoff-id})]
+          (t/is (= 200 (:status resubmitted)) (pr-str resubmitted))
+          (t/is (= 2 (get-in resubmitted [:data :generation])))
+          (t/is (= 200 (:status current)))
+          (t/is (= "stale" (get-in current [:data :effective-status]))
+                (pr-str current))
+          (t/is (some #{"review-generation-changed"}
+                      (get-in current [:data :blockers])))
+          (t/is (= 400 (:status accepted)))
+          (t/is (= "handoff-stale" (get-in accepted [:data :code]))))))))
 
 (t/deftest review-authorization-over-http
   (let [client-a (http-client)
