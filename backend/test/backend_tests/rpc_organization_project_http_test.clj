@@ -63,14 +63,31 @@
 ;; Isolated runtime
 ;; ---------------------------------------------------------------------------
 
-(def ^:private expected-database "penpot_p014a_org_http")
-(def ^:private db-uri (System/getenv "PENPOT_P014A_HTTP_DATABASE_URI"))
-(def ^:private db-username (or (System/getenv "PENPOT_P014A_HTTP_DATABASE_USERNAME")
-                               "navidrezadoost"))
-(def ^:private db-password (or (System/getenv "PENPOT_P014A_HTTP_DATABASE_PASSWORD")
-                               ""))
-(def ^:private redis-uri (System/getenv "PENPOT_P014A_HTTP_REDIS_URI"))
-(def ^:private http-port (some-> (System/getenv "PENPOT_P014A_HTTP_PORT") Long/parseLong))
+(def ^:private expected-database
+  (or (System/getenv "PENPOT_P013BE_HTTP_EXPECTED_DATABASE")
+      "penpot_p014a_org_http"))
+(def ^:private expected-database-uri
+  (or (System/getenv "PENPOT_P013BE_HTTP_EXPECTED_DATABASE_URI")
+      (str "postgresql://127.0.0.1:5544/" expected-database)))
+(def ^:private db-uri (or (System/getenv "PENPOT_P013BE_HTTP_DATABASE_URI")
+                          (System/getenv "PENPOT_P014A_HTTP_DATABASE_URI")))
+(def ^:private db-username
+  (or (System/getenv "PENPOT_P013BE_HTTP_DATABASE_USERNAME")
+      (System/getenv "PENPOT_P014A_HTTP_DATABASE_USERNAME")
+      "navidrezadoost"))
+(def ^:private db-password
+  (or (System/getenv "PENPOT_P013BE_HTTP_DATABASE_PASSWORD")
+      (System/getenv "PENPOT_P014A_HTTP_DATABASE_PASSWORD")
+      ""))
+(def ^:private redis-uri (or (System/getenv "PENPOT_P013BE_HTTP_REDIS_URI")
+                             (System/getenv "PENPOT_P014A_HTTP_REDIS_URI")))
+(def ^:private expected-redis-uri
+  (or (System/getenv "PENPOT_P013BE_HTTP_EXPECTED_REDIS_URI")
+      "redis://127.0.0.1:6388/15"))
+(def ^:private http-port
+  (some-> (or (System/getenv "PENPOT_P013BE_HTTP_PORT")
+              (System/getenv "PENPOT_P014A_HTTP_PORT"))
+          Long/parseLong))
 (def ^:private base-uri (str "http://127.0.0.1:" http-port))
 
 (def ^:private storage-dir
@@ -78,13 +95,14 @@
 
 (defn- validate-isolated-target!
   []
-  (when-not (= "1" (System/getenv "PENPOT_P014A_HTTP_ENABLE"))
+  (when-not (or (= "1" (System/getenv "PENPOT_P013BE_HTTP_ENABLE"))
+                (= "1" (System/getenv "PENPOT_P014A_HTTP_ENABLE")))
     (throw (ex-info "Set PENPOT_P014A_HTTP_ENABLE=1 for the isolated HTTP test"
                     {})))
-  (when-not (= (str "postgresql://127.0.0.1:5544/" expected-database) db-uri)
+  (when-not (= expected-database-uri db-uri)
     (throw (ex-info "Organization HTTP test requires its designated loopback database"
                     {:database expected-database})))
-  (when-not (= "redis://127.0.0.1:6388/15" redis-uri)
+  (when-not (= expected-redis-uri redis-uri)
     (throw (ex-info "Organization HTTP test requires its designated isolated Valkey DB"
                     {})))
   (when-not (and (some? http-port) (<= 34530 http-port 34539))
@@ -789,6 +807,16 @@
   [client path & {:keys [cookie]}]
   (send-request client {:method :get :uri path :cookie cookie}))
 
+(defn- link-file-thumbnail!
+  [file-id storage-id & {:keys [revn] :or {revn 1}}]
+  (db-exec!
+   "INSERT INTO file_thumbnail (file_id, revn, media_id)
+    VALUES (?, ?, ?)
+    ON CONFLICT (file_id, revn) DO UPDATE SET
+      media_id = EXCLUDED.media_id,
+      deleted_at = NULL"
+   file-id revn storage-id))
+
 (defn- add-team-member!
   [team-id profile-id & {:keys [can-edit] :or {can-edit false}}]
   (db/exec-one!
@@ -881,12 +909,76 @@
           s-file     (create-file! 2 (->uuid (get-in project [:data :id]))
                                    (:id standalone) "standalone-assets")
           s-media    (put-object! "file-media-object" "standalone-bytes")
+          s-thumbnail (put-object! "file-thumbnail" "standalone-thumbnail")
+          _          (link-file-thumbnail! (:id s-file) (:id s-thumbnail))
           _          (th/create-file-media-object*
                       {:file-id (:id s-file) :media-id (:id s-media)
                        :name "standalone-media"})]
       (t/is (= 204 (:status (get-asset client
                                        (str "/assets/by-id/" (:id s-media))
-                                       :cookie s-cookie)))))))
+                                       :cookie s-cookie))))
+      (t/is (= 204 (:status (get-asset
+                            client
+                            (str "/assets/by-file-thumbnail/"
+                                 (:id s-file) "/" (:id s-thumbnail))
+                            :cookie s-cookie)))))))
+
+(t/deftest organization-thumbnail-http-authorization-is-file-scoped
+  (let [client    (http-client)
+        owner-a   (signup! client 41 "a-thumbnail-org-a@example.com")
+        owner-b   (signup! client 42 "a-thumbnail-org-b@example.com")
+        project-a (create-org-project! client (:cookie owner-a)
+                                       (:default-team-id owner-a) "Thumbnail Org A")
+        project-b (create-org-project! client (:cookie owner-b)
+                                       (:default-team-id owner-b) "Thumbnail Org B")
+        project-id (:project-id project-a)
+        project-b-id (:project-id project-b)
+        file-a    (create-file! 41 (->uuid project-id) (:id owner-a) "thumb-a")
+        file-b    (create-file! 42 (->uuid project-b-id) (:id owner-b) "thumb-b")
+        shared    (put-object! "file-thumbnail" "same-thumbnail-bytes")
+        distinct  (put-object! "file-thumbnail" "different-thumbnail-bytes")
+        wrong-bucket (put-object! "file-media-object" "not-a-thumbnail")
+        _         (link-file-thumbnail! (:id file-a) (:id shared))
+        _         (link-file-thumbnail! (:id file-b) (:id shared))
+        _         (link-file-thumbnail! (:id file-b) (:id distinct) :revn 2)
+        _         (link-file-thumbnail! (:id file-a) (:id wrong-bucket) :revn 2)
+        old-path  (str "/assets/by-id/" (:id shared))
+        path-a    (str "/assets/by-file-thumbnail/" (:id file-a) "/" (:id shared))
+        path-b    (str "/assets/by-file-thumbnail/" (:id file-b) "/" (:id shared))
+        forged    (str "/assets/by-file-thumbnail/" (:id file-a) "/" (:id distinct))
+        wrong-bucket-path (str "/assets/by-file-thumbnail/"
+                               (:id file-a) "/" (:id wrong-bucket))]
+    ;; Reproduce the current every-reference denial for an object each
+    ;; Organization can reach through one of its own Files.
+    (t/is (= 404 (:status (get-asset client old-path :cookie (:cookie owner-a)))))
+    (t/is (= 404 (:status (get-asset client old-path :cookie (:cookie owner-b)))))
+
+    ;; The file-scoped route must verify both the association and live access.
+    (let [response-a (get-asset client path-a :cookie (:cookie owner-a))
+          response-b (get-asset client path-b :cookie (:cookie owner-b))]
+      (t/is (= 204 (:status response-a)))
+      (t/is (= 204 (:status response-b)))
+      (t/is (= "private, no-store"
+               (get-in response-a [:headers "cache-control"])))
+      (t/is (= "private, no-store"
+               (get-in response-b [:headers "cache-control"]))))
+
+    ;; A readable file id cannot be paired with another storage object.
+    (t/is (= 404 (:status (get-asset client forged :cookie (:cookie owner-a)))))
+    (t/is (= 404 (:status (get-asset client wrong-bucket-path
+                                     :cookie (:cookie owner-a)))))
+    (t/is (= 404 (:status (get-asset client path-a :cookie (:cookie owner-b)))))
+    (t/is (= 404 (:status (get-asset client path-b :cookie (:cookie owner-a)))))
+    (t/is (= 404 (:status (get-asset client path-a))))
+
+    ;; A direct Project grantee has the same file-scoped access, and revocation
+    ;; closes it without changing access to another Organization's File.
+    (let [grantee (signup! client 43 "a-thumbnail-grantee@example.com")]
+      (grant-project! project-id (:id grantee))
+      (t/is (= 204 (:status (get-asset client path-a :cookie (:cookie grantee)))))
+      (t/is (= 404 (:status (get-asset client path-b :cookie (:cookie grantee)))))
+      (revoke-project! project-id (:id grantee))
+      (t/is (= 404 (:status (get-asset client path-a :cookie (:cookie grantee))))))))
 
 (defn- create-font-variant!
   [team-id profile-id]
