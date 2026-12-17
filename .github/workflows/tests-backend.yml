@@ -51,7 +51,7 @@ jobs:
         env:
           POSTGRES_USER: penpot_test
           POSTGRES_PASSWORD: penpot_test
-          POSTGRES_DB: penpot_test
+          POSTGRES_DB: penpot_ci_qa1
 
         # Set health checks to wait until postgres has started
         options: >-
@@ -105,7 +105,7 @@ jobs:
           PENPOT_FLAGS: "enable-backend-asserts"
           PENPOT_TEST_DATABASE_DISPOSABLE: "true"
           PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
-          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_test"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
           PENPOT_TEST_DATABASE_USERNAME: penpot_test
           PENPOT_TEST_DATABASE_PASSWORD: penpot_test
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
