@@ -56,7 +56,12 @@
   [cfg {:keys [::rpc/profile-id file-id id] :as params}]
   (let [perms (perms/get-file-read-permissions cfg profile-id file-id)]
     (files/check-read-permissions! perms)
-    (let [snapshot (fsnap/get-snapshot cfg file-id id)]
+    (let [snapshot (try
+                     (fsnap/get-snapshot cfg file-id id)
+                     (catch clojure.lang.ExceptionInfo cause
+                       (if (= :not-found (:type (ex-data cause)))
+                         (fsnap/get-merge-result cfg file-id id)
+                         (throw cause))))]
       (when-not snapshot
         (ex/raise :type :not-found
                   :code :snapshot-not-found

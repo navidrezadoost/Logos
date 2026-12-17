@@ -647,7 +647,7 @@
                                  ::rpc/profile-id (:id profile)
                                  :file-id (:id main)
                                  :id snap-id}))
-           :object-not-found))
+           :snapshot-not-found))
     (t/is (some? (:error (th/command! {::th/type :delete-file-snapshot
                                        ::rpc/profile-id (:id profile)
                                        :id snap-id}))))
@@ -1643,9 +1643,9 @@
                              b-file-id new-revn)
         snap      (exec-one! "SELECT id, revn, label, created_by, deleted_at
                                FROM file_change
-                              WHERE file_id = ? AND label LIKE 'branch/merge/%'"
-                             b-file-id)
-        snap-file (fsnap/get-snapshot th/*system* b-file-id (:id snap))]
+                              WHERE file_id = ? AND id = ?"
+                             b-file-id (:merge-snapshot-id result))
+        snap-file (fsnap/get-merge-result th/*system* b-file-id (:id snap))]
 
     (t/is (nil? (:error out)))
 
@@ -1657,10 +1657,10 @@
       (t/is (= new-revn (:revn xlog)))
       (t/is (some? (:changes xlog))))
 
-    (t/testing "a retained native snapshot captures the merged state"
-      (t/is (= "system" (:created-by snap)))
+    (t/testing "a durable merge result captures the merged state"
+      (t/is (= "merge" (:created-by snap)))
       (t/is (= new-revn (:revn snap)))
-      (t/is (some? (:deleted-at snap)))
+      (t/is (nil? (:deleted-at snap)))
       (t/is (some? (get-in (:data snap-file) [:pages-index page :objects rect-id]))))
 
     (t/testing "the snapshot label records source and target identity"
@@ -1718,15 +1718,15 @@
 (defn- merge-ledger-rows
   [file-id]
   (exec! "SELECT id, base_kind, base_merge_id, base_snapshot_id,
-                 checkpoint_snapshot_id, source_revn, target_revn, base_revn,
+                 checkpoint_snapshot_id, result_snapshot_id,
+                 source_revn, target_revn, base_revn,
                  new_target_revn, kind
             FROM logos_branch_merge
            WHERE file_id = ?
            ORDER BY created_at ASC, id ASC" file-id))
 
-(defn- merge-checkpoint-count
-  "Count durable merge checkpoints. They are stored under the source working
-   file id, so count them across the isolated database."
+(defn- merge-snapshot-count
+  "Count durable source checkpoints and target results across the isolated DB."
   []
   (:n (exec-one! "SELECT count(*) AS n FROM file_change
                    WHERE created_by = 'merge'")))
@@ -1770,7 +1770,8 @@
 
     (t/testing "a no-op merge creates no misleading history"
       (t/is (= 1 (ledger-count (:id main))))
-      (t/is (= 1 (merge-checkpoint-count))))
+      (t/is (= 2 (merge-snapshot-count)))
+      (t/is (some? (:result-snapshot-id (first (merge-ledger-rows (:id main)))))))
 
     (t/testing "advancing the source merges only the new change"
       (apply-changes! profile (:branch-file-id a)
