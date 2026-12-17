@@ -16,6 +16,7 @@
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data.macros :as dm]
+   [app.common.time :as ct]
    [app.common.uuid :as uuid]
    [app.config :as cf]
    [app.main.data.persistence :as dps]
@@ -37,6 +38,26 @@
   (if (:is-main branch)
     (tr "logos.branches.main")
     (:name branch)))
+
+(defn- branch-ancestry
+  [branches current]
+  (loop [branch  current
+         visited #{}
+         labels  []]
+    (if (or (nil? branch) (contains? visited (:id branch)))
+      (str/join " / " (reverse labels))
+      (recur (some (fn [candidate]
+                     (when (= (:id candidate) (:source-branch-id branch))
+                       candidate))
+                   branches)
+             (conj visited (:id branch))
+             (conj labels (branch-label branch))))))
+
+(defn- branch-status-label
+  [status]
+  (case status
+    "active" (tr "labels.active")
+    status))
 
 (defn- nav-to-branch!
   "Switch the Workspace to a branch working file. `source-file-id` stays the
@@ -872,6 +893,34 @@
            (branch-label b)])])
      [:span {:class (stl/css :current-name) :data-testid "branch-current-name"}
       (if current (branch-label current) "")]
+     (when current
+       [:details {:class (stl/css :branch-details)
+                  :data-testid "branch-details"}
+        [:summary (tr "logos.branches.details")]
+        [:div {:class (stl/css :branch-details-content)}
+         [:dl {:class (stl/css :branch-metadata-list)}
+          [:dt (tr "logos.branches.ancestry")]
+          [:dd {:data-testid "branch-ancestry"}
+           (branch-ancestry @branches* current)]
+          [:dt (tr "labels.status")]
+          [:dd {:data-testid "branch-status"}
+           (branch-status-label (:status current))]
+          [:dt (tr "logos.branches.created")]
+          [:dd
+           [:time {:data-testid "branch-created-at"
+                   :date-time (ct/format-inst (:created-at current) :iso)}
+            (ct/format-inst (:created-at current) :localized-date-time)]]
+          [:dt (tr "logos.branches.modified")]
+          [:dd
+           [:time {:data-testid "branch-modified-at"
+                   :date-time (ct/format-inst (:modified-at current) :iso)}
+            (ct/format-inst (:modified-at current) :localized-date-time)]]
+          [:dt (tr "logos.branches.source-revision")]
+          [:dd {:data-testid "branch-source-revn"}
+           (:source-revn current)]
+          [:dt (tr "logos.branches.working-revision")]
+          [:dd {:data-testid "branch-working-revn"}
+           (:working-revn current)]]]])
      (when (and (not read-only?) (not @error*))
        [:button {:type "button"
                  :class (stl/css :bar-button)
