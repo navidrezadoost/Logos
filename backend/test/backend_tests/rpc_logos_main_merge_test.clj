@@ -371,11 +371,11 @@
                                result-snapshot-id))))
     (t/is (= "merge" (:created-by (exec-one! "SELECT created_by, deleted_at
                                                  FROM file_change WHERE id = ?"
-                                               result-snapshot-id))))
+                                             result-snapshot-id))))
     (t/is (nil? (:deleted-at (exec-one! "SELECT deleted_at FROM file_change
                                          WHERE id = ?" result-snapshot-id))))
     (let [snapshot (:result (get-file-snapshot! owner (:id file)
-                                               result-snapshot-id))]
+                                                result-snapshot-id))]
       (t/is (= (:new-target-revn result-row) (:revn snapshot)))
       (t/is (some? (:data snapshot)))
       (t/is (= "target change"
@@ -391,7 +391,7 @@
       (th/run-task! :objects-gc {:skip-delay true})
       (th/run-task! :objects-gc {:skip-delay true})
       (let [snapshot (:result (get-file-snapshot! owner (:id file)
-                                                   result-snapshot-id))]
+                                                  result-snapshot-id))]
         (t/is (= (:new-target-revn result-row) (:revn snapshot)))
         (t/is (= "target change"
                  (get-in snapshot [:data :pages-index page-id :name])))
@@ -698,7 +698,7 @@
         page-id (default-page-id (:id file))
         handoff (:result (create-handoff! owner (:id review)))
         _       (assign-handoff-developer! owner (:id handoff)
-                                            (:email developer))
+                                           (:email developer))
         _       (acknowledge-handoff! developer (:id handoff))
         before  (terminal-witness (:id review) (:id file) page-id)
         result  (execute-merge! owner (:id review) (:generation review))]
@@ -731,8 +731,8 @@
         (t/is (= "ok" (get-in merged [:result :status])) (pr-str merged))
         (t/is (= 1 (count (ledger-rows))))
         (t/is (= "accepted" (:status (exec-one!
-                                       "SELECT status FROM logos_branch_handoff WHERE id = ?"
-                                       (:id handoff)))))))))
+                                      "SELECT status FROM logos_branch_handoff WHERE id = ?"
+                                      (:id handoff)))))))))
 
 (t/deftest handoff-from-prior-review-generation-cannot-unlock-merge
   (let [{:keys [owner reviewer project file branch] :as fx} (fixture)
