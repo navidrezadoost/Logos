@@ -3626,8 +3626,20 @@ msgid "logos.branches.create-title"
 msgstr "Create branch"
 
 #: src/app/main/ui/workspace/branches.cljs
+msgid "logos.branches.created"
+msgstr "Created"
+
+#: src/app/main/ui/workspace/branches.cljs
 msgid "logos.branches.current"
 msgstr "Current branch"
+
+#: src/app/main/ui/workspace/branches.cljs
+msgid "logos.branches.details"
+msgstr "Branch details"
+
+#: src/app/main/ui/workspace/branches.cljs
+msgid "logos.branches.ancestry"
+msgstr "Ancestry"
 
 #: src/app/main/ui/workspace/branches.cljs
 msgid "logos.branches.empty-changes"
@@ -3702,6 +3714,10 @@ msgid "logos.branches.merge-title"
 msgstr "Compare and merge"
 
 #: src/app/main/ui/workspace/branches.cljs
+msgid "logos.branches.modified"
+msgstr "Modified"
+
+#: src/app/main/ui/workspace/branches.cljs
 msgid "logos.branches.name"
 msgstr "Branch name"
 
@@ -3766,6 +3782,10 @@ msgid "logos.branches.source"
 msgstr "Source"
 
 #: src/app/main/ui/workspace/branches.cljs
+msgid "logos.branches.source-revision"
+msgstr "Source revision"
+
+#: src/app/main/ui/workspace/branches.cljs
 msgid "logos.branches.summary-compatible"
 msgstr "Compatible"
 
@@ -3796,6 +3816,10 @@ msgstr "Target"
 #: src/app/main/ui/workspace/branches.cljs
 msgid "logos.branches.target-main-blocked"
 msgstr "Merging into Main is not supported."
+
+#: src/app/main/ui/workspace/branches.cljs
+msgid "logos.branches.working-revision"
+msgstr "Working revision"
 
 #: src/app/main/ui/dashboard/organizations.cljs:52
 msgid "logos.organizations.admin"

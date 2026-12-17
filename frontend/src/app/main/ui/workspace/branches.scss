@@ -34,6 +34,46 @@
   font-weight: 600;
 }
 
+.branch-details {
+  color: var(--color-foreground-primary);
+  font-size: deprecated.$fs-12;
+  position: relative;
+}
+
+.branch-details summary {
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.branch-details-content {
+  background-color: var(--color-background-primary);
+  border: 1px solid var(--color-border-secondary, #e0e0e0);
+  border-radius: deprecated.$br-8;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  inset-block-start: calc(100% + deprecated.$s-8);
+  inset-inline-end: 0;
+  min-inline-size: deprecated.$s-240;
+  padding: deprecated.$s-12;
+  position: absolute;
+  z-index: var(--z-index-set, 300);
+}
+
+.branch-metadata-list {
+  display: grid;
+  gap: deprecated.$s-8 deprecated.$s-16;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0;
+}
+
+.branch-metadata-list dt {
+  color: var(--color-foreground-secondary);
+}
+
+.branch-metadata-list dd {
+  margin: 0;
+}
+
 .branch-select,
 .field-input {
   background-color: var(--input-background-color, var(--color-background-secondary));
