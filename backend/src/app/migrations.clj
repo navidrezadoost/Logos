@@ -560,7 +560,10 @@
     :fn (mg/resource "app/migrations/sql/0166-add-logos-branch-review-comments.sql")}
 
    {:name "0167-add-logos-branch-handoff"
-    :fn (mg/resource "app/migrations/sql/0167-add-logos-branch-handoff.sql")}])
+    :fn (mg/resource "app/migrations/sql/0167-add-logos-branch-handoff.sql")}
+
+   {:name "0168-add-logos-branch-handoff-lifecycle"
+    :fn (mg/resource "app/migrations/sql/0168-add-logos-branch-handoff-lifecycle.sql")}])
 
 (defn apply-migrations!
   [pool name migrations]
