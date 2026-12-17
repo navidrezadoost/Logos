@@ -76,7 +76,7 @@
                                  is_admin = excluded.is_admin,
                                  can_edit = excluded.can_edit,
                                  modified_at = clock_timestamp()"
-                 project-id profile-id o a e)))
+                  project-id profile-id o a e)))
 
 (defn- demote!
   "Demote a grant to `role` on a fresh connection inside a transaction that

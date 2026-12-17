@@ -185,71 +185,71 @@
 
 (t/deftest include-libraries-does-not-disclose-ungranted-library
   (with-org-projects
-   (fn []
-     (let [victim   (build-org-file! 10 "victim-a@example.com" "victim-secret-lib")
-           attacker (build-org-file! 20 "attacker-a@example.com" "attacker-root")
+    (fn []
+      (let [victim   (build-org-file! 10 "victim-a@example.com" "victim-secret-lib")
+            attacker (build-org-file! 20 "attacker-a@example.com" "attacker-root")
 
-           victim-file-id (:file-id victim)
-           attacker-pid   (-> attacker :profile :id)
+            victim-file-id (:file-id victim)
+            attacker-pid   (-> attacker :profile :id)
 
-           ;; The attacker builds their own standalone project so their root
-           ;; file is legitimately readable, then links it to the victim's
-           ;; library.
-           attacker-project (th/create-project* 42 {:profile-id attacker-pid
-                                                    :team-id (:team-id attacker)})
-           attacker-root    (th/create-file* 41 {:profile-id attacker-pid
-                                                 :project-id (:id attacker-project)
-                                                 :name "attacker-root-file"})]
+            ;; The attacker builds their own standalone project so their root
+            ;; file is legitimately readable, then links it to the victim's
+            ;; library.
+            attacker-project (th/create-project* 42 {:profile-id attacker-pid
+                                                     :team-id (:team-id attacker)})
+            attacker-root    (th/create-file* 41 {:profile-id attacker-pid
+                                                  :project-id (:id attacker-project)
+                                                  :name "attacker-root-file"})]
 
-       (th/link-file-to-library* {:file-id (:id attacker-root)
-                                  :library-id victim-file-id})
+        (th/link-file-to-library* {:file-id (:id attacker-root)
+                                   :library-id victim-file-id})
 
-       ;; Sanity: the runtime read check denies the attacker the victim's
-       ;; library directly. This is the invariant the export must honour.
-       (t/is (thrown? Exception
-                      (files/check-read-permissions!
-                       (-> th/*system* (assoc ::db/pool th/*pool*)
-                           (assoc ::rpc/profile-id attacker-pid))
-                       attacker-pid
-                       victim-file-id))
-             "attacker must not read the victim library directly")
+        ;; Sanity: the runtime read check denies the attacker the victim's
+        ;; library directly. This is the invariant the export must honour.
+        (t/is (thrown? Exception
+                       (files/check-read-permissions!
+                        (-> th/*system* (assoc ::db/pool th/*pool*)
+                            (assoc ::rpc/profile-id attacker-pid))
+                        attacker-pid
+                        victim-file-id))
+              "attacker must not read the victim library directly")
 
-       ;; Exercise the include-libraries export of the attacker's root.
-       ;; Contract A: the unreadable linked library denies the whole export,
-       ;; so no reduced archive is produced at all.
-       (let [{:keys [error path]} (try-export! attacker-pid [(:id attacker-root)])]
-         (t/is (some? error) "export must be refused, not reduced")
-         (t/is (nil? path) "no archive is produced on denial")
-         (t/is (= :not-found (th/ex-type error))))
+        ;; Exercise the include-libraries export of the attacker's root.
+        ;; Contract A: the unreadable linked library denies the whole export,
+        ;; so no reduced archive is produced at all.
+        (let [{:keys [error path]} (try-export! attacker-pid [(:id attacker-root)])]
+          (t/is (some? error) "export must be refused, not reduced")
+          (t/is (nil? path) "no archive is produced on denial")
+          (t/is (= :not-found (th/ex-type error))))
 
-       ;; Root export of the victim file by its owner must still include its
-       ;; own content (no regression on legitimate exports).
-       (let [paths (zip-entry-paths (export-to-file! (:id (:profile victim))
-                                                     [victim-file-id]))]
-         (t/is (file-entry? paths victim-file-id)))))))
+        ;; Root export of the victim file by its owner must still include its
+        ;; own content (no regression on legitimate exports).
+        (let [paths (zip-entry-paths (export-to-file! (:id (:profile victim))
+                                                      [victim-file-id]))]
+          (t/is (file-entry? paths victim-file-id)))))))
 
 (t/deftest include-libraries-still-includes-authorized-library
   (with-org-projects
-   (fn []
-     ;; A single Organization Project owned by one profile contains both the
-     ;; root file and the linked library. The same grant authorizes both, so
-     ;; the library must still be exported.
-     (let [owner      (th/create-profile* 30 {:email "same-grant@example.com"
-                                              :is-active true})
-           team-id    (:default-team-id owner)
-           org-id     (create-org! owner "same-grant org")
-           project-id (create-org-project! owner org-id team-id "same-grant proj")
-           root       (th/create-file* 31 {:profile-id (:id owner)
-                                           :project-id project-id
-                                           :name "root-file"})
-           library    (th/create-file* 32 {:profile-id (:id owner)
-                                           :project-id project-id
-                                           :name "library-file"})]
-       (th/link-file-to-library* {:file-id (:id root) :library-id (:id library)})
-       (let [paths (zip-entry-paths (export-to-file! (:id owner) [(:id root)]))]
-         (t/is (file-entry? paths (:id root)))
-         (t/is (file-entry? paths (:id library))
-               "a linked library the caller can read must be included"))))))
+    (fn []
+      ;; A single Organization Project owned by one profile contains both the
+      ;; root file and the linked library. The same grant authorizes both, so
+      ;; the library must still be exported.
+      (let [owner      (th/create-profile* 30 {:email "same-grant@example.com"
+                                               :is-active true})
+            team-id    (:default-team-id owner)
+            org-id     (create-org! owner "same-grant org")
+            project-id (create-org-project! owner org-id team-id "same-grant proj")
+            root       (th/create-file* 31 {:profile-id (:id owner)
+                                            :project-id project-id
+                                            :name "root-file"})
+            library    (th/create-file* 32 {:profile-id (:id owner)
+                                            :project-id project-id
+                                            :name "library-file"})]
+        (th/link-file-to-library* {:file-id (:id root) :library-id (:id library)})
+        (let [paths (zip-entry-paths (export-to-file! (:id owner) [(:id root)]))]
+          (t/is (file-entry? paths (:id root)))
+          (t/is (file-entry? paths (:id library))
+                "a linked library the caller can read must be included"))))))
 
 (t/deftest export-binfile-command-attaches-library-access-predicate
   ;; The command, not the serializer, owns the authorization decision. This
@@ -257,31 +257,31 @@
   ;; built from the caller's profile-id so `export-files` can drop
   ;; ungranted libraries even when the command is the entry point.
   (with-org-projects
-   (fn []
-     (let [victim   (build-org-file! 50 "victim-wire@example.com" "wire-victim-lib")
-           attacker (build-org-file! 60 "attacker-wire@example.com" "wire-attacker")
-           victim-file-id (:file-id victim)
-           attacker-pid   (-> attacker :profile :id)
-           captured (atom nil)]
-       ;; Capture the cfg handed to the serializer and keep a real output
-       ;; stream so the command's storage step still has a valid file.
-       (with-redefs [bf.v3/export-files!
-                     (fn [cfg output]
-                       (reset! captured cfg)
-                       (.close (io/output-stream output)))]
-         (#'binfile/export-binfile
-          (-> th/*system*
-              (assoc ::db/pool th/*pool*)
-              (assoc ::rpc/profile-id attacker-pid)
-              (assoc ::bfc/ids #{victim-file-id}))
-          {:file-id (:id attacker) :type :include-libraries}))
+    (fn []
+      (let [victim   (build-org-file! 50 "victim-wire@example.com" "wire-victim-lib")
+            attacker (build-org-file! 60 "attacker-wire@example.com" "wire-attacker")
+            victim-file-id (:file-id victim)
+            attacker-pid   (-> attacker :profile :id)
+            captured (atom nil)]
+        ;; Capture the cfg handed to the serializer and keep a real output
+        ;; stream so the command's storage step still has a valid file.
+        (with-redefs [bf.v3/export-files!
+                      (fn [cfg output]
+                        (reset! captured cfg)
+                        (.close (io/output-stream output)))]
+          (#'binfile/export-binfile
+           (-> th/*system*
+               (assoc ::db/pool th/*pool*)
+               (assoc ::rpc/profile-id attacker-pid)
+               (assoc ::bfc/ids #{victim-file-id}))
+           {:file-id (:id attacker) :type :include-libraries}))
 
-       (let [access-fn (::bfc/library-access-fn @captured)]
-         (t/is (fn? access-fn) "command must attach a library access predicate")
-         (t/is (false? (access-fn victim-file-id))
-               "predicate must reject a library the caller cannot read")
-         (t/is (true? (access-fn (:file-id attacker)))
-               "predicate must accept a library the caller can read"))))))
+        (let [access-fn (::bfc/library-access-fn @captured)]
+          (t/is (fn? access-fn) "command must attach a library access predicate")
+          (t/is (false? (access-fn victim-file-id))
+                "predicate must reject a library the caller cannot read")
+          (t/is (true? (access-fn (:file-id attacker)))
+                "predicate must accept a library the caller can read"))))))
 
 ;; --- Regression suite
 ;;
@@ -314,29 +314,29 @@
   ;; libraries, so the library filter must not change them. The root file is
   ;; present and no linked library is pulled in.
   (with-org-projects
-   (fn []
-     (let [owner   (th/create-profile* 70 {:email "rootonly-owner@example.com" :is-active true})
-           root    (build-org-file! 71 "rootonly-owner2@example.com" "rootonly-root")
-           ;; Build one more file in the same project to link as a library.
-           lib     (th/create-file* 79 {:profile-id (:id (:profile root))
-                                        :project-id (:project-id root)
-                                        :name "rootonly-lib"})
-           _       (th/link-file-to-library* {:file-id (:file-id root)
-                                              :library-id (:id lib)})]
-       (doseq [export-type [:detach-libraries :merge-libraries]]
-         (let [path (tmp/tempfile :suffix ".zip")]
-           (bf.v3/export-files!
-            (-> th/*system*
-                (assoc ::bfc/ids #{(:file-id root)})
-                (assoc ::bfc/export-type export-type)
-                (assoc ::bfc/library-access-fn (constantly true)))
-            (io/output-stream path))
-           (let [paths (zip-entry-paths path)]
-             (t/is (file-entry? paths (:file-id root))
-                   (str "root file must be exported for " export-type))
-             (t/is (not (file-entry? paths (:id lib)))
-                   (str "linked library must not be expanded for " export-type))
-             (.delete (File. (str path))))))))))
+    (fn []
+      (let [owner   (th/create-profile* 70 {:email "rootonly-owner@example.com" :is-active true})
+            root    (build-org-file! 71 "rootonly-owner2@example.com" "rootonly-root")
+            ;; Build one more file in the same project to link as a library.
+            lib     (th/create-file* 79 {:profile-id (:id (:profile root))
+                                         :project-id (:project-id root)
+                                         :name "rootonly-lib"})
+            _       (th/link-file-to-library* {:file-id (:file-id root)
+                                               :library-id (:id lib)})]
+        (doseq [export-type [:detach-libraries :merge-libraries]]
+          (let [path (tmp/tempfile :suffix ".zip")]
+            (bf.v3/export-files!
+             (-> th/*system*
+                 (assoc ::bfc/ids #{(:file-id root)})
+                 (assoc ::bfc/export-type export-type)
+                 (assoc ::bfc/library-access-fn (constantly true)))
+             (io/output-stream path))
+            (let [paths (zip-entry-paths path)]
+              (t/is (file-entry? paths (:file-id root))
+                    (str "root file must be exported for " export-type))
+              (t/is (not (file-entry? paths (:id lib)))
+                    (str "linked library must not be expanded for " export-type))
+              (.delete (File. (str path))))))))))
 
 (t/deftest standalone-team-sharing-still-includes-readable-library
   ;; Two members of the same standalone Team share both files through Team
@@ -375,19 +375,19 @@
   ;; library refuses the export, so there is never a relation pointing at a
   ;; library that was not written.
   (with-org-projects
-   (fn []
-     (let [victim   (build-org-file! 100 "rel-victim@example.com" "rel-victim-lib")
-           attacker (build-org-file! 102 "rel-attacker@example.com" "rel-attacker")
-           attacker-pid (-> attacker :profile :id)
-           root     (th/create-file* 109 {:profile-id attacker-pid
-                                          :project-id (:project-id attacker)
-                                          :name "rel-root"})
-           _        (th/link-file-to-library* {:file-id (:id root)
-                                               :library-id (:file-id victim)})
-           {:keys [error path]} (try-export! attacker-pid [(:id root)])]
-       (t/is (some? error)
-             "unreadable linked library refuses the export")
-       (t/is (nil? path) "no partial archive is produced")))))
+    (fn []
+      (let [victim   (build-org-file! 100 "rel-victim@example.com" "rel-victim-lib")
+            attacker (build-org-file! 102 "rel-attacker@example.com" "rel-attacker")
+            attacker-pid (-> attacker :profile :id)
+            root     (th/create-file* 109 {:profile-id attacker-pid
+                                           :project-id (:project-id attacker)
+                                           :name "rel-root"})
+            _        (th/link-file-to-library* {:file-id (:id root)
+                                                :library-id (:file-id victim)})
+            {:keys [error path]} (try-export! attacker-pid [(:id root)])]
+        (t/is (some? error)
+              "unreadable linked library refuses the export")
+        (t/is (nil? path) "no partial archive is produced")))))
 
 (t/deftest include-libraries-with-flags-off-keeps-native-behavior
   ;; With the Organization flags off (the shipped default), content access is

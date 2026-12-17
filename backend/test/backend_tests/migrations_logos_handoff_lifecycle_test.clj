@@ -136,4 +136,4 @@
        (t/is (= 4 (count (filter #(= "legacy-imported" (:event-type %)) events))))
        (t/is (= 1 (count (filter #(= "artifact-claim-downgraded"
                                      (:event-type %))
-                                events))))))))
+                                 events))))))))

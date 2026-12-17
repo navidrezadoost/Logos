@@ -175,7 +175,7 @@
                              WHERE datname = current_database()
                                AND ? = ANY(pg_blocking_pids(pid))
                              LIMIT 1"
-                            (long blocker-pid)))]
+                           (long blocker-pid)))]
       (cond
         (some? blocked-pid) blocked-pid
         (< attempt 80) (do (Thread/sleep 100)
@@ -734,7 +734,7 @@
           (let [holder-pid (:pid (db/exec-one! holder
                                                ["SELECT pg_backend_pid() AS pid"]))
                 approval  (future (approve! reviewer (:id review)
-                                             (:generation review)))
+                                            (:generation review)))
                 blocked-pid (wait-for-blocked-backend holder-pid)
                 demoted (th/command! {::th/type :update-logos-organization-project-grant
                                       ::rpc/profile-id (:id owner)
@@ -775,7 +775,7 @@
           (db/exec-one! holder ["BEGIN"])
           (db/exec-one! holder ["SELECT id FROM logos_branch_review
                                  WHERE id = ? FOR UPDATE"
-                               (:id review)])
+                                (:id review)])
           (let [start        (java.util.concurrent.CountDownLatch. 1)
                 approval   (future (.await start)
                                    (approve! reviewer (:id review) 1))
@@ -815,7 +815,7 @@
           (db/exec-one! holder ["BEGIN"])
           (db/exec-one! holder ["SELECT id FROM logos_branch_review
                                  WHERE id = ? FOR UPDATE"
-                               (:id review)])
+                                (:id review)])
           (let [start        (java.util.concurrent.CountDownLatch. 1)
                 approval   (future (.await start)
                                    (approve! reviewer (:id review) 1))
@@ -1404,8 +1404,8 @@
       (t/is (= "accepted" (:status (:result (accept-handoff! developer (:id handoff))))))
       (t/is (= 4 (count (handoff-events (:id handoff)))))
       (t/is (th/ex-of-code? (:error (assign-handoff-developer! owner
-                                                                  (:id handoff)
-                                                                  (:email reviewer)))
+                                                               (:id handoff)
+                                                               (:email reviewer)))
                             :handoff-not-assignable)))))
 
 (t/deftest accepted-handoff-cannot-be-cancelled
@@ -1565,8 +1565,8 @@
       (t/is (= "cancelled" (:status (:result (cancel-handoff! owner (:id handoff))))))
       (t/is (= 4 (count (handoff-events (:id handoff)))))
       (t/is (th/ex-of-code? (:error (assign-handoff-developer! owner
-                                                                  (:id handoff)
-                                                                  (:email reviewer)))
+                                                               (:id handoff)
+                                                               (:email reviewer)))
                             :handoff-not-assignable)))))
 
 (t/deftest handoff-cancel-by-manager-does-not-allow-unassigned-manager-to-accept
@@ -1596,10 +1596,10 @@
   (let [{:keys [owner review]} (approved-review-fixture)]
     ;; The reference is not an independent verifier, with or without a digest.
     (t/is (th/ex-of-code? (:error (create-handoff! owner (:id review) "spec"
-                                                    "verified" nil))
+                                                   "verified" nil))
                           :handoff-verified-needs-reference))
     (t/is (th/ex-of-code? (:error (create-handoff! owner (:id review) "spec"
-                                                    "verified" "sha256:deadbeef"))
+                                                   "verified" "sha256:deadbeef"))
                           :handoff-artifact-unverified))
     (let [handoff (:result (create-handoff! owner (:id review) "spec"
                                             "not-verified" "sha256:deadbeef"))]
