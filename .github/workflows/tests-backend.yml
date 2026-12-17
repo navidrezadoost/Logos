@@ -41,10 +41,8 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       # Registry digest verified on 2026-12-17; hosted canary still required.
-      image: penpotapp/devenv@sha256:ec25527d8873e45044dc059d28ad170135ac02d398c9be082bb1c1289b08d72f
-      volumes:
-        - ${{ github.workspace }}/.cache/maven-repository:/root/.m2/repository
-        - ${{ github.workspace }}/.cache/gitlibs:/root/.gitlibs
+      image: >-
+        penpotapp/devenv@sha256:ec25527d8873e45044dc059d28ad170135ac02d398c9be082bb1c1289b08d72f
 
     services:
       postgres:
@@ -53,7 +51,7 @@ jobs:
         env:
           POSTGRES_USER: penpot_test
           POSTGRES_PASSWORD: penpot_test
-          POSTGRES_DB: penpot_test
+          POSTGRES_DB: penpot_ci_qa1
 
         # Set health checks to wait until postgres has started
         options: >-
@@ -80,6 +78,14 @@ jobs:
             .cache/gitlibs
           key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
 
+      - name: Prepare writable Clojure cache paths
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.cache/maven-repository"
+          mkdir -p "$GITHUB_WORKSPACE/.cache/gitlibs"
+          mkdir -p /root/.m2
+          ln -s "$GITHUB_WORKSPACE/.cache/maven-repository" /root/.m2/repository
+          ln -s "$GITHUB_WORKSPACE/.cache/gitlibs" /root/.gitlibs
+
       - name: Fmt
         working-directory: ./backend
         run: |
@@ -99,7 +105,7 @@ jobs:
           PENPOT_FLAGS: "enable-backend-asserts"
           PENPOT_TEST_DATABASE_DISPOSABLE: "true"
           PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
-          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_test"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
           PENPOT_TEST_DATABASE_USERNAME: penpot_test
           PENPOT_TEST_DATABASE_PASSWORD: penpot_test
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
