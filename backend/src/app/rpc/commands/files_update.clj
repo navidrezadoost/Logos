@@ -436,7 +436,7 @@
   order or filter Files: every File listing sorts and filters on
   `file.modified_at`, and `move-files` no longer bumps the Project timestamp
   either (it leaves `modified-at` as a name/create/delete concern)."
-  [{:keys [::db/conn ::timestamp] :as cfg} file]
+  [{:keys [::timestamp] :as cfg} file]
   (let [;; The timestamp can be nil because this function is also
         ;; intended to be used outside of this module
         modified-at

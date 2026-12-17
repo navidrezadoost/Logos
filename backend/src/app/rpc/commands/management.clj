@@ -645,7 +645,7 @@
    ::webhooks/event? true
    ::sm/params schema:clone-template}
   [{:keys [::db/pool] :as cfg} {:keys [::rpc/profile-id project-id template-id] :as params}]
-  (let [project   (db/get-by-id pool :project project-id {:columns [:id :team-id]})
+  (let [_project  (db/get-by-id pool :project project-id {:columns [:id :team-id]})
         _         (proj/check-edition-permissions! pool profile-id project-id)
         template  (tmpl/get-template-stream cfg template-id)
         params    (assoc params :profile-id profile-id)]
