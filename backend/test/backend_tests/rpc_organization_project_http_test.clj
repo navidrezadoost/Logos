@@ -968,6 +968,7 @@
     (t/is (= 404 (:status (get-asset client wrong-bucket-path
                                      :cookie (:cookie owner-a)))))
     (t/is (= 404 (:status (get-asset client path-a :cookie (:cookie owner-b)))))
+    (t/is (= 404 (:status (get-asset client path-b :cookie (:cookie owner-a)))))
     (t/is (= 404 (:status (get-asset client path-a))))
 
     ;; A direct Project grantee has the same file-scoped access, and revocation
