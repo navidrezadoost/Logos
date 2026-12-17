@@ -26,11 +26,14 @@
    [datoteka.fs :as fs]
    [integrant.core :as ig]
    [mockery.core :refer [with-mocks]]
+   [ring.core.protocols :as rcp]
    [yetti.response :as yres])
   (:import
    java.io.ByteArrayInputStream
    java.io.ByteArrayOutputStream
    java.io.FilterInputStream
+   java.io.IOException
+   java.io.OutputStream
    io.prometheus.client.Counter
    io.prometheus.client.Counter$Child))
 
@@ -1018,6 +1021,196 @@
       (#'assets/copy-object-to-output! storage object output))
     (t/is (= "thumbnail bytes" (.toString output "UTF-8")))
     (t/is @closed?)))
+
+(t/deftest file-thumbnail-stream-delivers-s3-bytes-to-the-response
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-id (uuid/next)
+        data    (.getBytes "synthetic thumbnail bytes" "UTF-8")
+        output  (ByteArrayOutputStream.)]
+    (db/insert! th/*pool* :storage-object
+                {:id object-id
+                 :size (alength data)
+                 :backend "s3"
+                 :metadata (db/tjson {:bucket "file-thumbnail"
+                                      :content-type "image/png"})
+                 :status "valid"})
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) object-id])
+    (with-redefs [sto/get-object-data (fn [_ _]
+                                        (ByteArrayInputStream. data))]
+      (let [response (assets/file-thumbnail-by-file-handler
+                      cfg
+                      {:path-params {:file-id (str (:id file))
+                                     :thumbnail-id (str object-id)}
+                       ::session/profile-id (:id owner)})]
+        (rcp/write-body-to-stream (::yres/body response) nil output)
+        (t/is (= 200 (::yres/status response)))
+        (t/is (= "image/png" (get (::yres/headers response) "content-type")))
+        (t/is (= (str (alength data))
+                 (get (::yres/headers response) "content-length")))
+        (t/is (= "private, no-store"
+                 (get (::yres/headers response) "cache-control")))
+        (t/is (= "synthetic thumbnail bytes" (.toString output "UTF-8")))))))
+
+(t/deftest unscoped-protected-thumbnail-denies-file-readers-before-signing
+  (let [storage  (-> (:app.storage/storage th/*system*)
+                     configure-storage-backend)
+        cfg      (make-handler-cfg storage)
+        owner    (th/create-profile* 1)
+        grantee  (th/create-profile* 2)
+        org-flags (into cf/flags [:logos-organizations
+                                  :logos-organization-projects])
+        sign-count (atom 0)]
+    (with-redefs [cf/flags org-flags]
+      (let [organization (:result (th/command!
+                                   {::th/type :create-logos-organization
+                                    ::rpc/profile-id (:id owner)
+                                    :name (str "Asset QA Org " (uuid/next))}))
+            project      (:result (th/command!
+                                   {::th/type :create-logos-organization-project
+                                    ::rpc/profile-id (:id owner)
+                                    :organization-id (:id organization)
+                                    :team-id (:default-team-id owner)
+                                    :name (str "Asset QA Project " (uuid/next))}))
+            file         (th/create-file* 1 {:profile-id (:id owner)
+                                            :project-id (:id project)})
+            object-id    (uuid/next)]
+        (db/insert! th/*pool* :storage-object
+                    {:id object-id
+                     :size 9
+                     :backend "s3"
+                     :metadata (db/tjson {:bucket "file-thumbnail"
+                                          :content-type "image/png"})
+                     :status "valid"})
+        (db/exec! th/*pool*
+                  ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                     VALUES (?, 1, ?)"
+                   (:id file) object-id])
+        (db/exec! th/*pool*
+                  ["INSERT INTO project_profile_rel
+                      (project_id, profile_id, is_owner, is_admin, can_edit)
+                    VALUES (?, ?, false, false, true)"
+                   (:id project) (:id grantee)])
+        (with-redefs [cf/flags (disj cf/flags :link-preview)
+                      sto/get-object-url
+                      (fn [& _]
+                        (swap! sign-count inc)
+                        "https://synthetic.invalid/reusable-url")]
+          (doseq [profile [owner grantee]]
+            (t/testing (if (= (:id profile) (:id owner))
+                         "file owner"
+                         "organization Project grantee")
+              (let [scoped (assets/file-thumbnail-by-file-handler
+                            cfg
+                            {:path-params {:file-id (str (:id file))
+                                           :thumbnail-id (str object-id)}
+                             ::session/profile-id (:id profile)})
+                    unscoped (assets/objects-handler
+                              cfg
+                              {:path-params {:id (str object-id)}
+                               ::session/profile-id (:id profile)})]
+                (t/is (= 200 (::yres/status scoped)))
+                (t/is (= 404 (::yres/status unscoped))))))
+          (t/is (zero? @sign-count)
+                "unscoped denial must happen before presigned URL generation"))))))
+
+(t/deftest file-thumbnail-stream-storage-read-failure-is-reported
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        metrics (make-metrics)
+        cfg     (make-metrics-cfg storage metrics)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-id (uuid/next)
+        output  (ByteArrayOutputStream.)]
+    (db/insert! th/*pool* :storage-object
+                {:id object-id
+                 :size 9
+                 :backend "s3"
+                 :metadata (db/tjson {:bucket "file-thumbnail"
+                                      :content-type "image/png"})
+                 :status "valid"})
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) object-id])
+    (with-redefs [sto/get-object-data
+                  (fn [_ _]
+                    (throw (ex-info "synthetic S3 read failure" {})))]
+      (let [response (assets/file-thumbnail-by-file-handler
+                      cfg
+                      {:path-params {:file-id (str (:id file))
+                                     :thumbnail-id (str object-id)}
+                       ::session/profile-id (:id owner)})
+            error (try
+                    (rcp/write-body-to-stream (::yres/body response) nil output)
+                    nil
+                    (catch Exception cause cause))]
+        (t/is (= 200 (::yres/status response)))
+        (t/is (some? error) "the failed stream must not be reported as complete")
+        (t/is (= "synthetic S3 read failure" (.getMessage error)))
+        (t/is (= 1.0 (counter-value metrics
+                                    ["by-file-thumbnail" "s3"
+                                     "file-thumbnail" "error"])))))))
+
+(t/deftest file-thumbnail-stream-closes-input-after-client-interruption
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-id (uuid/next)
+        closed? (atom false)
+        input   (proxy [FilterInputStream]
+                     [(ByteArrayInputStream. (.getBytes "thumbnail" "UTF-8"))]
+                  (close []
+                    (reset! closed? true)
+                    (proxy-super close)))
+        output  (proxy [OutputStream] []
+                  (write [_]
+                    (throw (IOException. "synthetic client disconnect"))))]
+    (db/insert! th/*pool* :storage-object
+                {:id object-id
+                 :size 9
+                 :backend "s3"
+                 :metadata (db/tjson {:bucket "file-thumbnail"
+                                      :content-type "image/png"})
+                 :status "valid"})
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) object-id])
+    (with-redefs [sto/get-object-data (fn [_ _] input)]
+      (let [response (assets/file-thumbnail-by-file-handler
+                      cfg
+                      {:path-params {:file-id (str (:id file))
+                                     :thumbnail-id (str object-id)}
+                       ::session/profile-id (:id owner)})
+            error (try
+                    (rcp/write-body-to-stream (::yres/body response) nil output)
+                    nil
+                    (catch Exception cause cause))]
+        (t/is (= 200 (::yres/status response)))
+        (t/is (some? error) "the interrupted response must surface its write error")
+        (t/is @closed? "the storage stream must close after client interruption")))))
 
 (t/deftest objects-handler-expired-object
   ;; Expired objects should return 404 (get-object filters them out).
