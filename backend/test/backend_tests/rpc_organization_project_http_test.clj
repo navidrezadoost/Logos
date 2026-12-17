@@ -917,6 +917,7 @@
   (let [client    (http-client)
         owner-a   (signup! client 41 "a-thumbnail-org-a@example.com")
         owner-b   (signup! client 42 "a-thumbnail-org-b@example.com")
+        unrelated (signup! client 47 "a-thumbnail-org-unrelated@example.com")
         project-a (create-org-project! client (:cookie owner-a)
                                        (:default-team-id owner-a) "Thumbnail Org A")
         project-b (create-org-project! client (:cookie owner-b)
@@ -938,10 +939,16 @@
         forged    (str "/assets/by-file-thumbnail/" (:id file-a) "/" (:id distinct))
         wrong-bucket-path (str "/assets/by-file-thumbnail/"
                                (:id file-a) "/" (:id wrong-bucket))]
-    ;; Reproduce the current every-reference denial for an object each
-    ;; Organization can reach through one of its own Files.
-    (t/is (= 404 (:status (get-asset client old-path :cookie (:cookie owner-a)))))
-    (t/is (= 404 (:status (get-asset client old-path :cookie (:cookie owner-b)))))
+    ;; Even with link previews enabled, a shared object cannot be served by
+    ;; its unscoped id. Each authorized File still works through its own route.
+    (with-redefs [cf/flags (conj cf/flags :link-preview)]
+      (t/is (= 404 (:status (get-asset client old-path))))
+      (t/is (= 404 (:status (get-asset client old-path
+                                       :cookie (:cookie unrelated)))))
+      (t/is (= 404 (:status (get-asset client old-path :cookie (:cookie owner-a)))))
+      (t/is (= 404 (:status (get-asset client old-path :cookie (:cookie owner-b)))))
+      (t/is (= 204 (:status (get-asset client path-a :cookie (:cookie owner-a)))))
+      (t/is (= 204 (:status (get-asset client path-b :cookie (:cookie owner-b))))))
 
     ;; The file-scoped route must verify both the association and live access.
     (let [response-a (get-asset client path-a :cookie (:cookie owner-a))
@@ -969,6 +976,31 @@
       (t/is (= 404 (:status (get-asset client path-b :cookie (:cookie grantee)))))
       (revoke-project! project-id (:id grantee))
       (t/is (= 404 (:status (get-asset client path-a :cookie (:cookie grantee))))))))
+
+(t/deftest organization-thumbnail-remains-private-with-link-preview
+  (let [client    (http-client)
+        owner     (signup! client 46 "a-thumbnail-private-org@example.com")
+        project   (create-org-project! client (:cookie owner)
+                                       (:default-team-id owner)
+                                       "Private Thumbnail Org")
+        file      (create-file! 46 (->uuid (:project-id project))
+                                (:id owner) "private-thumbnail")
+        thumbnail (put-object! "file-thumbnail" "private organization thumbnail")
+        _         (link-file-thumbnail! (:id file) (:id thumbnail))
+        by-id     (str "/assets/by-id/" (:id thumbnail))
+        by-file   (str "/assets/by-file-thumbnail/"
+                       (:id file) "/" (:id thumbnail))]
+    (doseq [[flag-state flags]
+            [["enabled" (conj cf/flags :link-preview)]
+             ["disabled" (disj cf/flags :link-preview)]]]
+      (t/testing (str "link-preview " flag-state)
+        (with-redefs [cf/flags flags]
+          (t/is (contains? #{401 404} (:status (get-asset client by-id))))
+          (t/is (= 404 (:status (get-asset client by-file))))
+          (let [authorized (get-asset client by-file :cookie (:cookie owner))]
+            (t/is (= 204 (:status authorized)))
+            (t/is (= "private, no-store"
+                     (get-in authorized [:headers "cache-control"])))))))))
 
 (t/deftest page-restricted-share-cannot-fetch-file-thumbnail-over-http
   (let [client    (http-client)

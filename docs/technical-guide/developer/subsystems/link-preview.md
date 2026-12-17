@@ -169,14 +169,24 @@ redirect strips only the trailing `link-preview` segment so subpath
 deployments keep their prefix. Crawlers do not execute
 JavaScript, so they just read the meta tags.
 
-### Making file thumbnails publicly accessible
+### File thumbnail access
 
 File: `backend/src/app/http/assets.clj`.
 
-Crawlers fetch `og:image` anonymously, so the thumbnail asset must be served
-without authentication. The assets handler decides per storage bucket whether
-auth is required; with this feature the `file-thumbnail` bucket is treated as
-public **only while the `link-preview` flag is enabled**:
+Crawlers fetch `og:image` anonymously, but Logos keeps Organization-scoped
+thumbnails private. The `link-preview` flag makes the `file-thumbnail` bucket
+eligible for anonymous access only after the asset handler checks its file
+references. If any reference belongs to an Organization Project, anonymous
+requests remain denied. Authenticated access to an Organization thumbnail
+must use the File-scoped route, which checks the exact File-to-thumbnail link
+and current File read permission. A shared storage object does not bypass
+those checks.
+
+Standalone Project thumbnails retain the existing link-preview behavior. The
+flag can make them available through an unscoped asset URL. This exception does
+not apply to Organization Projects.
+
+The handler's bucket classification is:
 
 ```clojure
 (defn- public-bucket?
@@ -186,8 +196,8 @@ public **only while the `link-preview` flag is enabled**:
            (contains? cf/flags :link-preview))))
 ```
 
-With the flag disabled, `file-thumbnail` objects keep requiring an
-authenticated profile with access to the file, as before.
+With the flag disabled, the unscoped `/assets/by-id` route does not serve
+`file-thumbnail` objects. Authorized users can use the File-scoped route.
 
 ## The feature flag
 
@@ -206,17 +216,26 @@ metadata.
 
 ## Security considerations
 
-Enabling `link-preview` deliberately trades some privacy for shareability:
+**Product decision PD-ASSET-001 (2026-12-17):** Organization-scoped File
+thumbnails are private by default. Anonymous access stays denied regardless
+of the global flag. Authenticated delivery requires current File read access
+and the exact File-to-thumbnail association. Share-link-only access does not
+authorize a whole-File thumbnail. S3 delivery must not expose a reusable
+signed storage URL to the client.
+
+Enabling `link-preview` has these privacy effects:
 
  * **File names become readable by anyone who knows the file id** (the
    `/link-preview` endpoint does no permission check).
- * **Dashboard thumbnails become downloadable by anyone who knows the media
-   id** (the `file-thumbnail` bucket becomes public).
+ * **Standalone Project thumbnails can be downloaded by anyone who knows the
+   media id** while the flag is enabled.
+ * **Organization thumbnails remain private.** Anonymous requests are denied
+   even when the flag is on. Authenticated delivery requires current File read
+   permission and the exact File-to-thumbnail association. Share-link-only
+   access does not grant access to the whole-File thumbnail.
 
-Both ids are random UUIDs, so they are not enumerable, but this is
-knowledge-of-the-id access, not real authorization. This is the standard
-trade-off that link preview features make; it is the reason the flag is off
-by default and should be documented to self-hosters before they enable it.
+The flag is off by default. Self-hosters should account for the standalone
+thumbnail behavior before enabling it.
 
 The preview page also sets `robots: noindex` to keep search engines from
 indexing these preview pages, and responses are marked non-cacheable.
@@ -258,14 +277,16 @@ indexing these preview pages, and responses are marked non-cacheable.
 
    The same URL with a normal user-agent must return the SPA `index.html`.
 
-6. Verify the thumbnail is public:
+6. Verify thumbnail access:
 
    ```bash
    curl -I "http://localhost:3449/assets/by-id/<MEDIA_ID>"
    ```
 
-   Expect `200` without any session cookie while the flag is on, and `401`
-   with the flag off (restart the backend after changing flags).
+   For a standalone Project, expect anonymous access through `/assets/by-id`
+   while the flag is on and a denial when it is off. For an Organization
+   Project, anonymous access remains denied in both states; use the File-scoped
+   route with an authorized session to verify delivery.
 
 7. To see the actual preview card rendered by Slack/Discord you need a
    publicly reachable URL (`og:image` is built from `PENPOT_PUBLIC_URI`), so
@@ -281,8 +302,8 @@ indexing these preview pages, and responses are marked non-cacheable.
    priority, decisive file-id (malformed vs absent with a project id),
    project and team links, and flag disabled.
  * `backend/test/backend_tests/http_assets_test.clj`
-   (`objects-handler-file-thumbnail-bucket-link-preview-flag`) — the
-   `file-thumbnail` bucket is public only while the flag is enabled.
+   (`objects-handler-file-thumbnail-bucket-link-preview-flag`) — standalone
+   `file-thumbnail` objects are public only while the flag is enabled.
    * `frontend/test/frontend_tests/router_test.cljs` — the `screen`
      match/resolve rules (token building, missing/unknown screen,
      repeated keys).
@@ -293,7 +314,7 @@ indexing these preview pages, and responses are marked non-cacheable.
 |---|---|
 | `backend/src/app/http/link_preview.clj` | `/link-preview` handler: flag check, DB lookup, template rendering |
 | `backend/resources/app/templates/link-preview.tmpl` | Open Graph HTML template + human redirect script |
-| `backend/src/app/http/assets.clj` | Makes `file-thumbnail` bucket public under the flag |
+| `backend/src/app/http/assets.clj` | Applies bucket rules and scoped File authorization |
 | `backend/src/app/http.clj`, `backend/src/app/main.clj` | Route registration and system wiring |
 | `common/src/app/common/flags.cljc` | `:link-preview` flag definition |
 | `frontend/src/app/main/router.cljs` | Screen match/resolve over the query string |
