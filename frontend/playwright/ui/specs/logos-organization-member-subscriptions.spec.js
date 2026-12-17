@@ -109,6 +109,7 @@ test("Organization member subscriptions stay isolated across async responses", a
   let aRequests = 0;
   let bRequests = 0;
   let failNextBRequest = false;
+  let holdNextARequest = false;
 
   await page.route(
     "**/api/main/methods/get-logos-organization-members?*",
@@ -116,15 +117,21 @@ test("Organization member subscriptions stay isolated across async responses", a
       const organizationId = new URL(route.request().url()).searchParams.get(
         "organization-id",
       );
-      const response = await route.fetch();
-      const body = await response.text();
+      // Fetch the real response through the context API so disposing the
+      // page subscription cannot dispose the response body held by this test.
+      const requestHeaders = await route.request().allHeaders();
+      const response = await fetch(route.request().url(), {
+        headers: { cookie: requestHeaders.cookie ?? "" },
+      });
+      const body = Buffer.from(await response.arrayBuffer());
 
       if (organizationId === orgA.id) {
         aRequests += 1;
         if (aRequests === 1) {
           signalOldA();
           await holdOldA;
-        } else if (aRequests === 3) {
+        } else if (holdNextARequest) {
+          holdNextARequest = false;
           signalHeldA3();
           await holdA3;
         }
@@ -144,7 +151,13 @@ test("Organization member subscriptions stay isolated across async responses", a
         }
       }
 
-      await route.fulfill({ response, body });
+      await route.fulfill({
+        status: response.status,
+        headers: {
+          "content-type": response.headers.get("content-type"),
+        },
+        body,
+      });
     },
   );
 
@@ -179,7 +192,11 @@ test("Organization member subscriptions stay isolated across async responses", a
   expect(removed.ok()).toBe(true);
 
   await currentA.getByTestId("organization-members-toggle").click();
+  await expect(currentA.getByTestId("organization-members-panel")).toBeHidden();
   await currentA.getByTestId("organization-members-toggle").click();
+  await expect(
+    currentA.getByTestId("organization-members-panel"),
+  ).toBeVisible();
   await expect(currentA.getByTestId("organization-members-list")).toBeVisible();
   const revokedMember = currentA.locator(
     `[data-testid="organization-member"][data-email="${GRANTEE_EMAIL}"]`,
@@ -206,14 +223,23 @@ test("Organization member subscriptions stay isolated across async responses", a
 
   failNextBRequest = true;
   await currentB.getByTestId("organization-members-toggle").click();
+  await expect(currentB.getByTestId("organization-members-panel")).toBeHidden();
   await currentB.getByTestId("organization-members-toggle").click();
+  await expect(
+    currentB.getByTestId("organization-members-panel"),
+  ).toBeVisible();
   await expect(
     currentB.getByTestId("organization-members-load-error"),
   ).toBeVisible();
   await expect(currentA.getByTestId("organization-members-list")).toBeVisible();
 
+  holdNextARequest = true;
   await currentA.getByTestId("organization-members-toggle").click();
+  await expect(currentA.getByTestId("organization-members-panel")).toBeHidden();
   await currentA.getByTestId("organization-members-toggle").click();
+  await expect(
+    currentA.getByTestId("organization-members-panel"),
+  ).toBeVisible();
   await waitForSignal(heldA3Ready, "held Organization A repeat response");
   await page.locator('a:has-text("Drafts")').first().click();
   await expect(page.getByTestId("organizations-section")).toHaveCount(0);
