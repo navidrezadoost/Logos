@@ -5,8 +5,7 @@
 // created by `playwright/scripts/logos-auth-state.mjs`. Every value is read
 // from the server; no credential, cookie or machine path appears here.
 //
-// Grant and revoke commands do not exist yet (see the P0-011C report), so the
-// external-grantee and team-member fixtures are written straight into the
+// The external-grantee and team-member fixtures are written straight into the
 // isolated database through `LOGOS_ORGANIZATIONS_DB`. Those tests skip when
 // the variable is absent.
 import { execFileSync } from "node:child_process";
@@ -19,6 +18,12 @@ const EVIDENCE =
 const SECOND_STATE = process.env.LOGOS_ORGANIZATIONS_SECOND_AUTH_STATE;
 const FLAG_OFF_ORIGIN = process.env.LOGOS_ORGANIZATIONS_FLAG_OFF_ORIGIN;
 const FIXTURE_FILE = join(EVIDENCE, "p0-011c-fixture.json");
+const OWNER_EMAIL =
+  process.env.LOGOS_ORGANIZATIONS_OWNER_EMAIL ?? "c-user-a@example.com";
+const GRANTEE_EMAIL =
+  process.env.LOGOS_ORGANIZATIONS_GRANTEE_EMAIL ?? "c-user-b@example.com";
+const OWNER_NAME = process.env.LOGOS_ORGANIZATIONS_OWNER_NAME ?? "C User A";
+const GRANTEE_NAME = process.env.LOGOS_ORGANIZATIONS_GRANTEE_NAME ?? "C User B";
 
 function collectErrors(page) {
   const pageErrors = [];
@@ -102,7 +107,17 @@ test("organization project creation, dashboard listing and workspace", async ({
 
   // The Organization Project surface is gated by both frontend flags.
   await expect(page.getByTestId("organization-projects-section")).toBeVisible();
-  await expect(page.getByTestId("organization-projects-empty")).toBeVisible();
+  const initialProjects = await rpc(
+    page.request,
+    "get-logos-organization-projects",
+  );
+  expect(initialProjects.ok()).toBe(true);
+  const initialProjectRows = await initialProjects.json();
+  if (initialProjectRows.length === 0) {
+    await expect(page.getByTestId("organization-projects-empty")).toBeVisible();
+  } else {
+    await expect(page.getByTestId("organization-projects-list")).toBeVisible();
+  }
 
   // Create the Organization through the UI.
   const stamp = Date.now();
@@ -275,7 +290,7 @@ test("owner manages Project access through the Access Panel", async ({
          FROM project_profile_rel ppr
          JOIN profile p ON p.id = ppr.profile_id
         WHERE ppr.project_id = ${sqlQuote(projectId)}
-          AND p.email = 'c-user-b@example.com'`,
+          AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
     ).trim();
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -293,7 +308,7 @@ test("owner manages Project access through the Access Panel", async ({
   // The last owner cannot remove itself. The server refuses and the panel
   // shows the reason.
   const ownerRow = panel.locator('[data-testid="organization-project-grant"]', {
-    hasText: "C User A",
+    hasText: OWNER_NAME,
   });
   await expect(ownerRow).toHaveCount(1);
   await ownerRow.getByTestId("organization-project-grant-remove").click();
@@ -310,14 +325,14 @@ test("owner manages Project access through the Access Panel", async ({
   // Grant User B the editor role through the panel.
   await panel
     .getByTestId("organization-project-grant-email")
-    .fill("c-user-b@example.com");
+    .fill(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-project-grant-role-select")
     .selectOption("project-editor");
   await panel.getByTestId("organization-project-grant-add").click();
 
   const rowB = panel.locator('[data-testid="organization-project-grant"]', {
-    hasText: "C User B",
+    hasText: GRANTEE_NAME,
   });
   await expect(rowB).toHaveCount(1, { timeout: 20000 });
   await expect(rowB).toHaveAttribute("data-role", "project-editor");
@@ -335,7 +350,7 @@ test("owner manages Project access through the Access Panel", async ({
   // A duplicate grant keeps exactly one row.
   await panel
     .getByTestId("organization-project-grant-email")
-    .fill("c-user-b@example.com");
+    .fill(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-project-grant-role-select")
     .selectOption("project-editor");
@@ -354,7 +369,7 @@ test("owner manages Project access through the Access Panel", async ({
   const repeated = await rpc(
     page.request,
     "delete-logos-organization-project-grant",
-    { "project-id": projectId, email: "c-user-b@example.com" },
+    { "project-id": projectId, email: GRANTEE_EMAIL },
   );
   expect(repeated.ok()).toBe(true);
   expect(grantState()).toBe("0|f|f|f");
@@ -384,6 +399,22 @@ test("external grantee without Team membership opens the Workspace", async ({
   const { projectId, projectName, teamId, fileId, organizationId } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
+  // The shared synthetic grantee may carry Team links from earlier runs.
+  // Clear this Project's Team membership so the test owns its starting state.
+  psql(
+    `DELETE FROM team_profile_rel
+      WHERE team_id = ${sqlQuote(teamId)}
+        AND profile_id = (SELECT id FROM profile
+                           WHERE email = ${sqlQuote(GRANTEE_EMAIL)})`,
+  );
+  const initialMembership = psql(
+    `SELECT count(*) FROM team_profile_rel tpr
+       JOIN profile p ON p.id = tpr.profile_id
+      WHERE tpr.team_id = ${sqlQuote(teamId)}
+        AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
+  ).trim();
+  expect(initialMembership).toBe("0");
+
   // The owner grants an explicit Project role to User B through the real
   // command. User B has no Team membership and no Organization membership.
   const grant = await rpc(
@@ -391,7 +422,7 @@ test("external grantee without Team membership opens the Workspace", async ({
     "update-logos-organization-project-grant",
     {
       "project-id": projectId,
-      email: "c-user-b@example.com",
+      email: GRANTEE_EMAIL,
       role: "project-editor",
     },
   );
@@ -405,7 +436,7 @@ test("external grantee without Team membership opens the Workspace", async ({
   const pageB = await contextB.newPage();
   const errorsB = collectErrors(pageB);
   try {
-    // Not a Team member: the Team-scoped listing is denied.
+    // Direct Project access must not grant the Team-scoped project listing.
     const teamList = await rpc(pageB.request, "get-projects", {
       "team-id": teamId,
     });
@@ -424,7 +455,7 @@ test("external grantee without Team membership opens the Workspace", async ({
       `SELECT count(*) FROM team_profile_rel tpr
          JOIN profile p ON p.id = tpr.profile_id
         WHERE tpr.team_id = ${sqlQuote(teamId)}
-          AND p.email = 'c-user-b@example.com'`,
+          AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
     ).trim();
     expect(membership).toBe("0");
 
@@ -474,7 +505,7 @@ test("external grantee without Team membership opens the Workspace", async ({
     const revoke = await rpc(
       page.request,
       "delete-logos-organization-project-grant",
-      { "project-id": projectId, email: "c-user-b@example.com" },
+      { "project-id": projectId, email: GRANTEE_EMAIL },
     );
     expect(revoke.ok()).toBe(true);
 
@@ -531,12 +562,12 @@ test("Team member without a Project grant cannot reach the Project", async ({
        USING profile p
       WHERE ppr.profile_id = p.id
         AND ppr.project_id = ${sqlQuote(projectId)}
-        AND p.email = 'c-user-b@example.com'`,
+        AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
   );
   psql(
     `INSERT INTO team_profile_rel (team_id, profile_id, is_owner, is_admin, can_edit)
      SELECT ${sqlQuote(teamId)}, p.id, false, false, false
-       FROM profile p WHERE p.email = 'c-user-b@example.com'
+       FROM profile p WHERE p.email = ${sqlQuote(GRANTEE_EMAIL)}
      ON CONFLICT DO NOTHING`,
   );
   psql(
@@ -544,7 +575,7 @@ test("Team member without a Project grant cannot reach the Project", async ({
        (id, organization_id, profile_id, role, membership_status, created_at, modified_at)
      SELECT gen_random_uuid(), ${sqlQuote(organizationId)}, p.id,
             'organization-member', 'active', clock_timestamp(), clock_timestamp()
-       FROM profile p WHERE p.email = 'c-user-b@example.com'
+       FROM profile p WHERE p.email = ${sqlQuote(GRANTEE_EMAIL)}
      ON CONFLICT DO NOTHING`,
   );
 
@@ -603,7 +634,7 @@ test("Team member without a Project grant cannot reach the Project", async ({
       "update-logos-organization-project-grant",
       {
         "project-id": projectId,
-        email: "c-user-b@example.com",
+        email: GRANTEE_EMAIL,
         role: "project-owner",
       },
     );
@@ -611,7 +642,7 @@ test("Team member without a Project grant cannot reach the Project", async ({
     const deniedRevoke = await rpc(
       pageB.request,
       "delete-logos-organization-project-grant",
-      { "project-id": projectId, email: "c-user-a@example.com" },
+      { "project-id": projectId, email: OWNER_EMAIL },
     );
     expect(deniedRevoke.status()).toBe(404);
     expect(
@@ -619,7 +650,7 @@ test("Team member without a Project grant cannot reach the Project", async ({
         `SELECT count(*) FROM project_profile_rel ppr
            JOIN profile p ON p.id = ppr.profile_id
           WHERE ppr.project_id = ${sqlQuote(projectId)}
-            AND p.email = 'c-user-b@example.com'`,
+            AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
       ).trim(),
     ).toBe("0");
 
@@ -707,7 +738,7 @@ test("viewer grantee discovers and opens the granted Project", async ({
     "update-logos-organization-project-grant",
     {
       "project-id": projectId,
-      email: "c-user-b@example.com",
+      email: GRANTEE_EMAIL,
       role: "project-viewer",
     },
   );
@@ -718,7 +749,7 @@ test("viewer grantee discovers and opens the granted Project", async ({
          FROM project_profile_rel ppr
          JOIN profile p ON p.id = ppr.profile_id
         WHERE ppr.project_id = ${sqlQuote(projectId)}
-          AND p.email = 'c-user-b@example.com'`,
+          AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
     ).trim(),
   ).toBe("f|f|f");
 
@@ -806,7 +837,7 @@ test("viewer grantee discovers and opens the granted Project", async ({
   const revoke = await rpc(
     page.request,
     "delete-logos-organization-project-grant",
-    { "project-id": projectId, email: "c-user-b@example.com" },
+    { "project-id": projectId, email: GRANTEE_EMAIL },
   );
   expect(revoke.ok()).toBe(true);
   expect(errorsB.pageErrors).toEqual([]);
@@ -841,7 +872,7 @@ test("owner manages the Organization member directory", async ({ page }) => {
 
   // The owner cannot remove itself.
   const ownerRow = panel.locator('[data-testid="organization-member"]', {
-    hasText: "C User A",
+    hasText: OWNER_NAME,
   });
   await expect(ownerRow).toHaveCount(1);
   await expect(ownerRow).toHaveAttribute("data-role", "organization-owner");
@@ -856,25 +887,21 @@ test("owner manages the Organization member directory", async ({ page }) => {
   await expect(panel.getByTestId("organization-member-error")).toHaveText(
     "The organization must keep at least one active owner.",
   );
-  expect(memberState("c-user-a@example.com")).toBe("organization-owner|active");
+  expect(memberState(OWNER_EMAIL)).toBe("organization-owner|active");
 
   // Add User B as a plain member.
-  await panel
-    .getByTestId("organization-member-email")
-    .fill("c-user-b@example.com");
+  await panel.getByTestId("organization-member-email").fill(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-member-role-select")
     .selectOption("organization-member");
   await panel.getByTestId("organization-member-add").click();
 
   const rowB = panel.locator('[data-testid="organization-member"]', {
-    hasText: "C User B",
+    hasText: GRANTEE_NAME,
   });
   await expect(rowB).toHaveCount(1, { timeout: 20000 });
   await expect(rowB).toHaveAttribute("data-role", "organization-member");
-  expect(memberState("c-user-b@example.com")).toBe(
-    "organization-member|active",
-  );
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-member|active");
 
   // Change the role to admin.
   await rowB
@@ -883,21 +910,17 @@ test("owner manages the Organization member directory", async ({ page }) => {
   await expect(rowB).toHaveAttribute("data-role", "organization-admin", {
     timeout: 20000,
   });
-  expect(memberState("c-user-b@example.com")).toBe("organization-admin|active");
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-admin|active");
 
   // Remove the membership; the row records the removed state.
   await rowB.getByTestId("organization-member-remove").click();
   await expect(rowB).toHaveAttribute("data-status", "removed", {
     timeout: 20000,
   });
-  expect(memberState("c-user-b@example.com")).toBe(
-    "organization-admin|removed",
-  );
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-admin|removed");
 
   // Re-adding the removed profile reactivates it as a member.
-  await panel
-    .getByTestId("organization-member-email")
-    .fill("c-user-b@example.com");
+  await panel.getByTestId("organization-member-email").fill(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-member-role-select")
     .selectOption("organization-member");
@@ -905,14 +928,12 @@ test("owner manages the Organization member directory", async ({ page }) => {
   await expect(rowB).toHaveAttribute("data-status", "active", {
     timeout: 20000,
   });
-  expect(memberState("c-user-b@example.com")).toBe(
-    "organization-member|active",
-  );
+  expect(memberState(GRANTEE_EMAIL)).toBe("organization-member|active");
 
   await writeFile(
     join(EVIDENCE, "p0-011e-members.json"),
     JSON.stringify(
-      { organizationId, memberB: memberState("c-user-b@example.com") },
+      { organizationId, memberB: memberState(GRANTEE_EMAIL) },
       null,
       2,
     ),
@@ -942,17 +963,17 @@ test("Project grant can be chosen from the Organization directory", async ({
   // The picker lists the Organization members added by the directory test.
   const picker = panel.getByTestId("organization-project-grant-member-select");
   await expect(picker).toBeVisible();
-  await picker.selectOption("c-user-b@example.com");
+  await picker.selectOption(GRANTEE_EMAIL);
   await expect(
     panel.getByTestId("organization-project-grant-email"),
-  ).toHaveValue("c-user-b@example.com");
+  ).toHaveValue(GRANTEE_EMAIL);
   await panel
     .getByTestId("organization-project-grant-role-select")
     .selectOption("project-editor");
   await panel.getByTestId("organization-project-grant-add").click();
 
   const rowB = panel.locator('[data-testid="organization-project-grant"]', {
-    hasText: "C User B",
+    hasText: GRANTEE_NAME,
   });
   await expect(rowB).toHaveCount(1, { timeout: 20000 });
   await expect(rowB).toHaveAttribute("data-role", "project-editor");
@@ -966,7 +987,7 @@ test("Project grant can be chosen from the Organization directory", async ({
       `SELECT count(*) FROM project_profile_rel ppr
          JOIN profile p ON p.id = ppr.profile_id
         WHERE ppr.project_id = ${sqlQuote(projectId)}
-          AND p.email = 'c-user-b@example.com'`,
+          AND p.email = ${sqlQuote(GRANTEE_EMAIL)}`,
     ).trim(),
   ).toBe("0");
 

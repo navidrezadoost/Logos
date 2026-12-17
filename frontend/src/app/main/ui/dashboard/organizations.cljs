@@ -187,8 +187,9 @@
 
 (mf/defc organization-item*
   {::mf/private true}
-  [{:keys [organization current-profile-id members members-loading? members-open?
-           member-error member-pending? member-email member-role
+  [{:keys [organization current-profile-id members members-loading?
+           members-error? members-open? member-error member-pending?
+           member-email member-role
            on-toggle-members on-add-member on-member-role-change
            on-member-remove on-member-email-change
            on-member-role-select-change]}]
@@ -224,13 +225,19 @@
         (if members-loading?
           [:span (tr "labels.loading")]
           [:*
-           (if (empty? members)
-             [:div {:class (stl/css :state)
-                    :data-testid "organization-members-empty"}
-              (tr "logos.organizations.members.empty")]
-             [:ul {:class (stl/css :member-list)
-                   :data-testid "organization-members-list"}
-              (for [{:keys [profile-id fullname email role status]} members]
+           (when members-error?
+             [:div {:class (stl/css :field-error)
+                    :role "alert"
+                    :data-testid "organization-members-load-error"}
+              (tr "errors.generic")])
+           (when-not members-error?
+             (if (empty? members)
+               [:div {:class (stl/css :state)
+                      :data-testid "organization-members-empty"}
+                (tr "logos.organizations.members.empty")]
+               [:ul {:class (stl/css :member-list)
+                     :data-testid "organization-members-list"}
+                (for [{:keys [profile-id fullname email role status]} members]
                 (let [self?         (= (dm/str profile-id) (dm/str current-profile-id))
                       active?       (= "active" status)
                       row-editable? (and admin?
@@ -272,7 +279,7 @@
                                :disabled member-pending?
                                :data-testid "organization-member-remove"
                                :on-click #(on-member-remove organization profile-id)}
-                      (tr "logos.organizations.members.remove")])]))])
+                      (tr "logos.organizations.members.remove")])]))]))
 
            (when can-manage?
              [:form {:class (stl/css :member-form)
@@ -420,8 +427,9 @@
                                       project-id (.. % -target -value))}
                 [:option {:value ""}
                  (tr "logos.organizations.projects.grant-member-placeholder")]
-                (for [{:keys [profile-id email role]} members]
-                  (when-not (str/blank? email)
+                (for [{:keys [profile-id email role status]} members]
+                  (when (and (= "active" status)
+                             (not (str/blank? email)))
                     [:option {:key (dm/str profile-id) :value email}
                      (str email " · " (role-label role))]))]])
             [:label {:class (stl/css :field)}
@@ -479,6 +487,7 @@
         grant-role*       (mf/use-state {})
         members*          (mf/use-state {})
         members-loading*  (mf/use-state #{})
+        members-error*    (mf/use-state {})
         members-open*     (mf/use-state #{})
         member-error*     (mf/use-state {})
         member-pending*   (mf/use-state #{})
@@ -512,8 +521,9 @@
         project-create-sub* (mf/use-memo #(atom nil))
         grants-sub*  (mf/use-memo #(atom nil))
         grant-sub*   (mf/use-memo #(atom nil))
-        members-sub* (mf/use-memo #(atom nil))
-        member-sub*  (mf/use-memo #(atom nil))
+        members-subs* (mf/use-memo #(atom {}))
+        members-request-ids* (mf/use-memo #(atom {}))
+        member-subs* (mf/use-memo #(atom {}))
 
         dispose!
         (mf/use-fn
@@ -521,6 +531,21 @@
            (when-let [sub @sub*]
              (rx/dispose! sub)
              (reset! sub* nil))))
+
+        dispose-member-subscriptions
+        (mf/use-fn
+         (fn []
+           (doseq [sub* (vals @members-subs*)]
+             (dispose! sub*))
+           (reset! members-subs* {})
+           (reset! members-request-ids* {})))
+
+        dispose-member-mutation-subscriptions
+        (mf/use-fn
+         (fn []
+           (doseq [sub* (vals @member-subs*)]
+             (dispose! sub*))
+           (reset! member-subs* {})))
 
         focus-title!
         (mf/use-fn
@@ -546,18 +571,50 @@
         load-members!
         (mf/use-fn
          (fn [organization]
-           (let [org-id (dm/str (:id organization))]
+           (let [org-id (dm/str (:id organization))
+                 request-id (inc (get @members-request-ids* org-id 0))
+                 sub*   (or (get @members-subs* org-id) (atom nil))
+                 current-request? #(= request-id
+                                      (get @members-request-ids* org-id))]
+             (when-let [sub (get @members-subs* org-id)]
+               (dispose! sub))
+             (swap! members-request-ids* assoc org-id request-id)
+             (swap! members-subs* assoc org-id sub*)
+             (swap! members* dissoc org-id)
+             (swap! members-error* dissoc org-id)
              (swap! members-loading* conj org-id)
-             (dispose! members-sub*)
-             (reset! members-sub*
+             (reset! sub*
                      (->> (rp/cmd! :get-logos-organization-members
                                    {:organization-id (:id organization)})
                           (rx/subs! (fn [items]
-                                      (swap! members-loading* disj org-id)
-                                      (swap! members* assoc org-id (vec items)))
+                                      (when (current-request?)
+                                        (swap! members-loading* disj org-id)
+                                        (swap! members* assoc org-id (vec items))))
                                     (fn [_]
-                                      (swap! members-loading* disj org-id)
-                                      (swap! members* assoc org-id []))))))))
+                                      (when (current-request?)
+                                        (swap! members-loading* disj org-id)
+                                        (swap! members* dissoc org-id)
+                                        (swap! members-error* assoc org-id true)))))))))
+
+        run-member-mutation!
+        (mf/use-fn
+         (fn [organization command params on-success]
+           (let [org-id (dm/str (:id organization))
+                 sub*   (or (get @member-subs* org-id) (atom nil))]
+             (when-let [sub (get @member-subs* org-id)]
+               (dispose! sub))
+             (swap! member-subs* assoc org-id sub*)
+             (swap! member-pending* conj org-id)
+             (reset! sub*
+                     (->> (rp/cmd! command params)
+                          (rx/subs! (fn [_]
+                                      (swap! member-pending* disj org-id)
+                                      (on-success))
+                                    (fn [cause]
+                                      (swap! member-pending* disj org-id)
+                                      (swap! member-error* assoc
+                                             org-id
+                                             (member-error-message cause)))))))))
 
         load!
         (mf/use-fn
@@ -874,63 +931,42 @@
                                   (tr "logos.organizations.members.email-required"))
                (do
                  (clear-member-error! org-id)
-                 (swap! member-pending* conj org-id)
-                 (dispose! member-sub*)
-                 (reset! member-sub*
-                         (->> (rp/cmd! :create-logos-organization-member
-                                       {:organization-id (:id organization)
-                                        :email email
-                                        :role role})
-                              (rx/subs! (fn [_]
-                                          (swap! member-pending* disj org-id)
-                                          (swap! member-email* dissoc org-id)
-                                          (load-members! organization))
-                                        (fn [cause]
-                                          (swap! member-pending* disj org-id)
-                                          (set-member-error!
-                                           org-id
-                                           (member-error-message cause)))))))))))
+                 (run-member-mutation!
+                  organization
+                  :create-logos-organization-member
+                  {:organization-id (:id organization)
+                   :email email
+                   :role role}
+                  #(do
+                     (swap! member-email* dissoc org-id)
+                     (load-members! organization))))))))
 
         on-member-role-change
         (mf/use-fn
          (fn [organization profile-id role]
            (let [org-id (dm/str (:id organization))]
              (clear-member-error! org-id)
-             (swap! member-pending* conj org-id)
-             (dispose! member-sub*)
-             (reset! member-sub*
-                     (->> (rp/cmd! :update-logos-organization-member-role
-                                   {:organization-id (:id organization)
-                                    :profile-id profile-id
-                                    :role role})
-                          (rx/subs! (fn [_]
-                                      (swap! member-pending* disj org-id)
-                                      (load-members! organization))
-                                    (fn [cause]
-                                      (swap! member-pending* disj org-id)
-                                      (set-member-error!
-                                       org-id
-                                       (member-error-message cause)))))))))
+             (run-member-mutation!
+              organization
+              :update-logos-organization-member-role
+              {:organization-id (:id organization)
+               :profile-id profile-id
+               :role role}
+              #(load-members! organization)))))
 
         on-member-remove
         (mf/use-fn
          (fn [organization profile-id]
            (let [org-id (dm/str (:id organization))]
              (clear-member-error! org-id)
-             (swap! member-pending* conj org-id)
-             (dispose! member-sub*)
-             (reset! member-sub*
-                     (->> (rp/cmd! :delete-logos-organization-member
-                                   {:organization-id (:id organization)
-                                    :profile-id profile-id})
-                          (rx/subs! (fn [_]
-                                      (swap! member-pending* disj org-id)
-                                      (load-members! organization))
-                                    (fn [cause]
-                                      (swap! member-pending* disj org-id)
-                                      (set-member-error!
-                                       org-id
-                                       (member-error-message cause)))))))))
+             (run-member-mutation!
+              organization
+              :delete-logos-organization-member
+              {:organization-id (:id organization)
+               :profile-id profile-id}
+              #(do
+                 (swap! members* dissoc org-id)
+                 (load-members! organization))))))
 
         on-member-email-change
         (mf/use-fn
@@ -953,8 +989,8 @@
         (dispose! project-create-sub*)
         (dispose! grants-sub*)
         (dispose! grant-sub*)
-        (dispose! members-sub*)
-        (dispose! member-sub*)))
+        (dispose-member-subscriptions)
+        (dispose-member-mutation-subscriptions)))
 
     [:section {:class (stl/css :organizations-section)
                :data-testid "organizations-section"
@@ -1065,6 +1101,7 @@
               :current-profile-id current-profile-id
               :members (get @members* org-id)
               :members-loading? (contains? @members-loading* org-id)
+              :members-error? (contains? @members-error* org-id)
               :members-open? (contains? @members-open* org-id)
               :member-error (get @member-error* org-id)
               :member-pending? (contains? @member-pending* org-id)

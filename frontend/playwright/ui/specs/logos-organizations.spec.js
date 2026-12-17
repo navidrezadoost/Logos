@@ -187,8 +187,8 @@ test("Logos organization creation, persistence and isolation", async ({
     await pageB.goto("/", { waitUntil: "domcontentloaded" });
     await pageB.getByTestId("dashboard-header").waitFor({ timeout: 40000 });
     await openOrganizations(pageB);
-    // The second user has no organizations, so this is a genuine empty state.
-    await expect(pageB.getByTestId("organizations-empty")).toBeVisible();
+    // This fixture can already belong to other Organizations. Verify the
+    // Organization created above stays private without assuming a blank account.
     await expect(
       pageB.locator('[data-testid="organization-item"]', { hasText: name }),
     ).toHaveCount(0);
