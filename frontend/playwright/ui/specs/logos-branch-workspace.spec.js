@@ -286,6 +286,146 @@ test("create a branch from another branch", async ({ page }) => {
   await expect(page.getByTestId("branch-current-name")).toHaveText(b.name);
 });
 
+test("branch metadata, native edits and snapshots survive reload", async ({ page }) => {
+  test.setTimeout(6 * 60 * 1000);
+  await mkdir(EVIDENCE, { recursive: true });
+  const file = await newFileFixture(page.request, "metadata-save");
+  const info = await getFile(page.request, file.id);
+
+  await openWorkspace(page, {
+    fileId: info.id,
+    teamId: info.teamId,
+    projectId: info.projectId,
+  });
+  await expect(page.getByTestId("branch-current-name")).toHaveText("Main");
+
+  const parentName = `parent-${Date.now()}`;
+  await page.getByTestId("branch-create-button").click();
+  await page.getByTestId("branch-create-name-input").fill(parentName);
+  await page.getByTestId("branch-create-submit").click();
+  await expect(page.getByTestId("branch-current-name")).toHaveText(parentName);
+
+  const parentFileId = new URL(page.url()).searchParams.get("file-id");
+  const branchesAfterParent = await getBranches(page.request, info.id);
+  const parent = branchesAfterParent.find(
+    (branch) => branch.branchFileId === parentFileId,
+  );
+  expect(parent).toBeTruthy();
+
+  const childName = `child-${Date.now()}`;
+  await page.getByTestId("branch-create-button").click();
+  await page.getByTestId("branch-create-name-input").fill(childName);
+  await page.getByTestId("branch-create-submit").click();
+  await expect(page.getByTestId("branch-current-name")).toHaveText(childName);
+
+  const childFileId = new URL(page.url()).searchParams.get("file-id");
+  const branches = await getBranches(page.request, info.id);
+  const child = branches.find((branch) => branch.branchFileId === childFileId);
+  expect(child).toBeTruthy();
+  expect(child.sourceBranchId).toBe(parent.id);
+
+  const details = page.getByTestId("branch-details");
+  await details.locator("summary").click();
+  await expect(page.getByTestId("branch-ancestry")).toContainText("Main");
+  await expect(page.getByTestId("branch-ancestry")).toContainText(parentName);
+  await expect(page.getByTestId("branch-ancestry")).toContainText(childName);
+  await expect(page.getByTestId("branch-status")).toContainText("Active");
+  await expect(page.getByTestId("branch-working-revn")).toHaveText(
+    String(child.workingRevn),
+  );
+  await expect(page.getByTestId("branch-source-revn")).toHaveText(
+    String(child.sourceRevn),
+  );
+  await expect(page.getByTestId("branch-created-at")).toBeVisible();
+  await expect(page.getByTestId("branch-modified-at")).toBeVisible();
+
+  const initialMain = await getFile(page.request, info.id);
+  const initialBranch = await getFile(page.request, childFileId);
+  const initialMainRevn = initialMain.revn;
+  const initialBranchRevn = initialBranch.revn;
+  const pageId = pageIdOf(await getFile(page.request, childFileId));
+  const pageItem = page.getByTestId(`page-${pageId}`);
+  await pageItem.dblclick();
+  const pageNameInput = pageItem.locator("input");
+  await expect(pageNameInput).toBeVisible();
+  const savedPageName = `Edited branch ${Date.now()}`;
+  await pageNameInput.fill(savedPageName);
+  await pageNameInput.press("Enter");
+  await expect
+    .poll(async () => {
+      const saved = await getFile(page.request, childFileId);
+      return saved.data.pagesIndex[pageId].name;
+    })
+    .toBe(savedPageName);
+
+  const savedChild = await getFile(page.request, childFileId);
+  const savedMain = await getFile(page.request, info.id);
+  expect(savedChild.revn).toBeGreaterThan(initialBranchRevn);
+  expect(savedMain.revn).toBe(initialMainRevn);
+  expect(savedChild.data.pagesIndex[pageId].name).toBe(savedPageName);
+
+  await page.getByLabel("History", { exact: true }).click();
+  const saveVersion = page.getByRole("button", { name: "Save version" });
+  await saveVersion.waitFor();
+  await saveVersion.click();
+  const label = `P014 checkpoint ${Date.now()}`;
+  const versionLabel = page.getByRole("textbox");
+  await versionLabel.waitFor();
+  await versionLabel.fill(label);
+  await versionLabel.press("Enter");
+
+  const snapshotsResponse = await rpcJson(page.request, "get-file-snapshots", {
+    "file-id": childFileId,
+  });
+  expect(snapshotsResponse.ok()).toBeTruthy();
+  const snapshots = await snapshotsResponse.json();
+  expect(snapshots.some((snapshot) => snapshot.label === label)).toBeTruthy();
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+
+  const branchUrl = page.url();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("branch-current-name")).toHaveText(childName);
+  expect(new URL(page.url()).searchParams.get("file-id")).toBe(childFileId);
+  await page.getByLabel("History", { exact: true }).click();
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  const reloadedChild = await getFile(page.request, childFileId);
+  const reloadedMain = await getFile(page.request, info.id);
+  const refreshedBranches = await getBranches(page.request, info.id);
+  const refreshedChild = refreshedBranches.find(
+    (branch) => branch.id === child.id,
+  );
+  expect(reloadedChild.revn).toBe(savedChild.revn);
+  expect(reloadedMain.revn).toBe(initialMainRevn);
+  expect(reloadedChild.data.pagesIndex[pageId].name).toBe(savedPageName);
+  expect(refreshedChild.workingRevn).toBe(reloadedChild.revn);
+  await page.getByTestId("branch-details").locator("summary").click();
+  await expect(page.getByTestId("branch-working-revn")).toHaveText(
+    String(refreshedChild.workingRevn),
+  );
+
+  await writeFile(
+    join(EVIDENCE, "p0-014-branch-metadata-snapshot.json"),
+    JSON.stringify(
+      {
+        sourceFileId: info.id,
+        parentBranchId: parent.id,
+        childBranchId: child.id,
+        parentFileId,
+        childFileId,
+        sourceBranchId: child.sourceBranchId,
+        sourceRevn: child.sourceRevn,
+        workingRevn: refreshedChild.workingRevn,
+        snapshotLabel: label,
+        branchUrl,
+        mainRevn: reloadedMain.revn,
+        branchRevn: reloadedChild.revn,
+      },
+      null,
+      2,
+    ),
+  );
+});
+
 test("merge preview and successful non-Main merge", async ({ page }) => {
   test.setTimeout(6 * 60 * 1000);
   await mkdir(EVIDENCE, { recursive: true });
@@ -667,6 +807,13 @@ test("read-only grantee sees the branch bar without management controls", async 
     const reqB = ctxB.request;
     const profileB = await (await rpcJson(reqB, "get-profile", {})).json();
     const emailB = profileB.email;
+
+    // The separate synthetic profile has no grant on this Organization
+    // Project and cannot read its Branch working File.
+    const ungranted = await rpcJson(reqB, "get-file", {
+      id: branch.branchFileId,
+    });
+    expect(ungranted.ok()).toBeFalsy();
 
     // Grant a read-only Project role (viewer) to the external profile.
     const grant = await rpcJson(
