@@ -116,7 +116,7 @@
        (if thumbnail-id
          [:img {:class (stl/css :grid-item-thumbnail-image)
                 :draggable (dm/str can-edit)
-                :src (cf/resolve-media thumbnail-id)
+                :src (cf/resolve-file-thumbnail file-id thumbnail-id)
                 :loading "lazy"
                 :decoding "async"}]
          (when can-edit

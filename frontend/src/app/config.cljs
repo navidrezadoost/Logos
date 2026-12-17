@@ -258,6 +258,13 @@
   [id]
   (dm/str (u/join public-uri "assets/by-id/" (str id))))
 
+(defn resolve-file-thumbnail
+  [file-id thumbnail-id]
+  (dm/str (u/join public-uri
+                  (dm/str "assets/by-file-thumbnail/"
+                          file-id "/"
+                          thumbnail-id))))
+
 ;; Current share-id for asset URL building. The share-link viewer sets
 ;; this in `app.main.data.viewer/initialize` so every caller of
 ;; `resolve-file-media` (inspector, code panel, image previews,
