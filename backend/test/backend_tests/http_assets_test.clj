@@ -805,6 +805,71 @@
     ;; Falls back to media-id since no thumbnail-id, but still serves
     (t/is (= 204 (::yres/status response)))))
 
+(t/deftest file-thumbnail-by-file-handler-anonymous-with-valid-share-id-succeeds
+  ;; The file-scoped route preserves the existing explicit share capability.
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object  (create-storage-object! storage "file-thumbnail" "thumb data")
+        _       (db/exec! th/*pool*
+                         ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                            VALUES (?, 1, ?)
+                            ON CONFLICT (file_id, revn) DO UPDATE SET
+                              media_id = EXCLUDED.media_id,
+                              deleted_at = NULL"
+                          (:id file) (:id object)])
+        slink   (:result (th/command! {::th/type :create-share-link
+                                       ::rpc/profile-id (:id owner)
+                                       :file-id (:id file)
+                                       :pages #{}
+                                       :who-comment "team"
+                                       :who-inspect "all"}))
+        request {:path-params {:file-id (str (:id file))
+                               :thumbnail-id (str (:id object))}
+                 :query-params {:share-id (str (:id slink))}}
+        response (assets/file-thumbnail-by-file-handler cfg request)]
+    (t/is (= 204 (::yres/status response)))
+    (t/is (= "private, no-store"
+             (get-in response [::yres/headers "cache-control"])))))
+
+(t/deftest file-thumbnail-by-file-handler-share-id-cannot-cross-files
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file-a  (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        file-b  (th/create-file* 2 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-b (create-storage-object! storage "file-thumbnail" "thumb B")
+        _       (db/exec! th/*pool*
+                         ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                            VALUES (?, 1, ?)
+                            ON CONFLICT (file_id, revn) DO UPDATE SET
+                              media_id = EXCLUDED.media_id,
+                              deleted_at = NULL"
+                          (:id file-b) (:id object-b)])
+        slink   (:result (th/command! {::th/type :create-share-link
+                                       ::rpc/profile-id (:id owner)
+                                       :file-id (:id file-a)
+                                       :pages #{}
+                                       :who-comment "team"
+                                       :who-inspect "all"}))
+        request {:path-params {:file-id (str (:id file-b))
+                               :thumbnail-id (str (:id object-b))}
+                 :query-params {:share-id (str (:id slink))}}
+        response (assets/file-thumbnail-by-file-handler cfg request)]
+    (t/is (= 404 (::yres/status response)))))
+
 (t/deftest objects-handler-expired-object
   ;; Expired objects should return 404 (get-object filters them out).
   (let [storage  (-> (:app.storage/storage th/*system*)

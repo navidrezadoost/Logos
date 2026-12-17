@@ -345,6 +345,45 @@
   [cfg request]
   (generic-handler cfg request "thumbnail" #(or (:thumbnail-id %) (:media-id %))))
 
+(defn file-thumbnail-by-file-handler
+  "Serve a file thumbnail only when the exact File references it and the
+  caller can currently read that File. This keeps deduplicated bytes scoped
+  to the requested File instead of requiring access to every reference."
+  [{:keys [::sto/storage] :as cfg} request]
+  (let [pool       (::db/pool storage)
+        params     (:path-params request)
+        file-id    (some-> params :file-id d/parse-uuid)
+        storage-id (some-> params :thumbnail-id d/parse-uuid)
+        profile-id (request-profile-id request)
+        share-id   (get-share-id request)
+        route      "by-file-thumbnail"
+        association (when (and file-id storage-id)
+                      (db/exec-one!
+                       pool
+                       ["SELECT true AS present
+                           FROM file_thumbnail AS ft
+                           JOIN file AS f ON f.id = ft.file_id
+                          WHERE ft.file_id = ?
+                            AND ft.media_id = ?
+                            AND ft.deleted_at IS NULL
+                            AND f.deleted_at IS NULL
+                          LIMIT 1"
+                        file-id storage-id]))
+        obj        (when association (sto/get-object storage storage-id))
+        readable?  (and association
+                        obj
+                        (= "file-thumbnail" (-> obj meta :bucket))
+                        (:can-read (perms/get-file-read-permissions
+                                    pool profile-id file-id share-id)))]
+    (if-not readable?
+      (do
+        (emit-asset! cfg route obj 404)
+        {::yres/status 404})
+      (let [response (serve-object-measured cfg route obj)]
+        ;; A response authorized for one File must not be replayed from a
+        ;; shared browser or proxy cache under another session.
+        (assoc-in response [::yres/headers "cache-control"] "private, no-store")))))
+
 ;; --- Initialization
 
 (defmethod ig/assert-key ::routes
@@ -359,4 +398,6 @@
                            [actoken/authz cfg]]}
    ["/by-id/:id" {:handler (partial objects-handler cfg)}]
    ["/by-file-media-id/:id" {:handler (partial file-objects-handler cfg)}]
-   ["/by-file-media-id/:id/thumbnail" {:handler (partial file-thumbnails-handler cfg)}]])
+   ["/by-file-media-id/:id/thumbnail" {:handler (partial file-thumbnails-handler cfg)}]
+   ["/by-file-thumbnail/:file-id/:thumbnail-id"
+    {:handler (partial file-thumbnail-by-file-handler cfg)}]])
