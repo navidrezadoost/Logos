@@ -41,6 +41,7 @@
    [app.worker :as wrk]
    [app.worker.runner]
    [clojure.java.io :as io]
+   [clojure.string :as cstr]
    [clojure.spec.alpha :as s]
    [clojure.test :as t]
    [cuerdas.core :as str]
@@ -341,20 +342,77 @@
 (def state-init
   (t/compose-fixtures init-config init-system))
 
+(defn order-reset-tables
+  "Return a stable child-before-parent delete order for disposable test tables.
+  Deferred NO ACTION constraints do not impose an immediate order; all other
+  foreign keys do. Cycles in those required edges fail closed."
+  [tables dependencies]
+  (let [required-dependencies (->> dependencies
+                                   (remove (fn [{:keys [deferrable delete-action]}]
+                                             (and deferrable
+                                                  (= "a" (str delete-action)))))
+                                   (map (juxt :child-table :parent-table)))]
+    (loop [remaining (set tables)
+           ordered   []]
+      (if (empty? remaining)
+        ordered
+        (let [ready (->> remaining
+                         (remove (fn [table]
+                                   (some (fn [[child parent]]
+                                           (and (= table parent)
+                                                (contains? remaining child)))
+                                         required-dependencies)))
+                         sort
+                         vec)]
+          (when-not (seq ready)
+            (throw (ex-info "Cannot safely reset tables with cyclic foreign keys"
+                            {:code :test-database-reset-cyclic-foreign-keys
+                             :tables (vec (sort remaining))})))
+          (recur (apply disj remaining ready)
+                 (into ordered ready)))))))
+
+(defn- quote-identifier
+  [identifier]
+  (str "\"" (cstr/replace identifier "\"" "\"\"") "\""))
+
 (defn database-reset
   [next]
   (verify-test-database-authorization! *pool*)
-  (let [sql (str "SELECT table_name "
-                 "  FROM information_schema.tables "
-                 " WHERE table_schema = 'public' "
-                 "   AND table_name != 'migrations';")]
+  (let [tables-sql "SELECT table_name
+                      FROM information_schema.tables
+                     WHERE table_schema = 'public'
+                       AND table_type = 'BASE TABLE'
+                       AND table_name <> 'migrations'
+                     ORDER BY table_name"
+        dependencies-sql "SELECT DISTINCT child.relname AS child_table,
+                                          parent.relname AS parent_table,
+                                          con.condeferrable AS deferrable,
+                                          con.confdeltype AS delete_action
+                             FROM pg_constraint AS con
+                             JOIN pg_class AS child
+                               ON child.oid = con.conrelid
+                             JOIN pg_namespace AS child_ns
+                               ON child_ns.oid = child.relnamespace
+                             JOIN pg_class AS parent
+                               ON parent.oid = con.confrelid
+                             JOIN pg_namespace AS parent_ns
+                               ON parent_ns.oid = parent.relnamespace
+                            WHERE con.contype = 'f'
+                              AND child_ns.nspname = 'public'
+                              AND parent_ns.nspname = 'public'
+                              AND child.relname <> 'migrations'
+                              AND parent.relname <> 'migrations'
+                              AND child.oid <> parent.oid"]
     (db/transact! *pool* (fn [conn]
                            (db/exec-one! conn ["SET CONSTRAINTS ALL DEFERRED"])
                            (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])
-                           (let [result (->> (db/exec! conn [sql])
-                                             (map :table-name))]
-                             (doseq [table result]
-                               (db/exec! conn [(str "delete from " table ";")])))))
+                           (let [tables (->> (db/exec! conn [tables-sql])
+                                             (map :table-name))
+                                 dependencies (db/exec! conn [dependencies-sql])
+                                 ordered-tables (order-reset-tables tables dependencies)]
+                             (doseq [table ordered-tables]
+                               (db/exec! conn [(str "DELETE FROM public."
+                                                    (quote-identifier table))])))))
     (next)))
 
 (defn clean-storage
