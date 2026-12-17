@@ -9,7 +9,8 @@
 // isolated database through `LOGOS_ORGANIZATIONS_DB`. Those tests skip when
 // the variable is absent.
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -17,7 +18,6 @@ const EVIDENCE =
   process.env.LOGOS_ORGANIZATIONS_EVIDENCE_DIR ?? "test-results/organizations";
 const SECOND_STATE = process.env.LOGOS_ORGANIZATIONS_SECOND_AUTH_STATE;
 const FLAG_OFF_ORIGIN = process.env.LOGOS_ORGANIZATIONS_FLAG_OFF_ORIGIN;
-const FIXTURE_FILE = join(EVIDENCE, "p0-011c-fixture.json");
 const OWNER_EMAIL =
   process.env.LOGOS_ORGANIZATIONS_OWNER_EMAIL ?? "c-user-a@example.com";
 const GRANTEE_EMAIL =
@@ -28,11 +28,20 @@ const GRANTEE_NAME = process.env.LOGOS_ORGANIZATIONS_GRANTEE_NAME ?? "C User B";
 function collectErrors(page) {
   const pageErrors = [];
   const consoleErrors = [];
+  const httpErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("response", (response) => {
+    if (response.status() >= 400) {
+      httpErrors.push({
+        status: response.status(),
+        path: new URL(response.url()).pathname,
+      });
+    }
+  });
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
-  return { pageErrors, consoleErrors };
+  return { pageErrors, consoleErrors, httpErrors };
 }
 
 function rpc(request, command, data = {}) {
@@ -84,12 +93,187 @@ function psql(sql) {
   );
 }
 
+function getFileThumbnailId(fileId) {
+  return psql(
+    `SELECT media_id::text FROM file_thumbnail
+      WHERE file_id = ${sqlQuote(fileId)}
+        AND deleted_at IS NULL
+      ORDER BY revn DESC
+      LIMIT 1`,
+  ).trim();
+}
+
 function sqlQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-async function readFixture() {
-  return JSON.parse(await readFile(FIXTURE_FILE, "utf8"));
+async function createOrganizationProjectFixture(
+  page,
+  name,
+  { createFile = false } = {},
+) {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await waitForDashboard(page);
+  await openOrganizations(page);
+
+  const stamp = Date.now();
+  const orgName = `${name} Organization ${stamp}`;
+  await page.getByTestId("create-organization-button").click();
+  await page.getByTestId("organization-name-input").fill(orgName);
+  await page.getByTestId("organization-name-input").press("Enter");
+
+  const orgItem = page.locator('[data-testid="organization-item"]', {
+    hasText: orgName,
+  });
+  await expect(orgItem).toHaveCount(1, { timeout: 20000 });
+  const organizationId = await orgItem.getAttribute("data-organization-id");
+
+  const projectName = `${name} Project ${stamp}`;
+  await page.getByTestId("create-organization-project-button").click();
+  await page
+    .getByTestId("organization-project-organization-select")
+    .selectOption(organizationId);
+  await page.getByTestId("organization-project-name-input").fill(projectName);
+  await page.getByTestId("organization-project-submit-button").click();
+  await page.waitForURL(/screen=dashboard-files/, { timeout: 30000 });
+
+  let url = new URL(page.url());
+  let fileId;
+  if (createFile) {
+    await page.getByTestId("new-file").click();
+    await page.waitForURL(/screen=workspace/, { timeout: 60000 });
+    url = new URL(page.url());
+    fileId = url.searchParams.get("file-id");
+  }
+
+  return {
+    orgName,
+    organizationId,
+    projectName,
+    projectId: url.searchParams.get("project-id"),
+    teamId: url.searchParams.get("team-id"),
+    fileId,
+  };
+}
+
+async function openOrganizationProjectFiles(page, projectName) {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await waitForDashboard(page);
+  await openOrganizations(page);
+  const item = page.locator('[data-testid="organization-project-item"]', {
+    hasText: projectName,
+  });
+  await expect(item).toHaveCount(1, { timeout: 20000 });
+  await item.getByTestId("organization-project-open").click();
+  await page.waitForURL(/screen=dashboard-files/, { timeout: 30000 });
+}
+
+function recordFileThumbnailResponses(page) {
+  const responses = [];
+  page.on("response", (response) => {
+    if (
+      new URL(response.url()).pathname.startsWith("/assets/by-file-thumbnail/")
+    ) {
+      responses.push(response);
+    }
+  });
+  return responses;
+}
+
+async function assertFileThumbnailLoaded(
+  page,
+  fileId,
+  responses,
+  role = "authorized-user",
+) {
+  const thumbnailContainer = page
+    .locator('li[class*="project-thumbnail"] [class*="grid-item-thumbnail"]')
+    .first();
+  await thumbnailContainer.scrollIntoViewIfNeeded();
+  const image = page.locator(
+    `img[class*="grid-item-thumbnail-image"][src*="/${fileId}/"]`,
+  );
+  await expect(image).toBeVisible({ timeout: 60000 });
+  const imageUrl = await image.getAttribute("src");
+  await expect
+    .poll(
+      () => responses.find((response) => response.url() === imageUrl) ?? null,
+      { timeout: 20000 },
+    )
+    .not.toBeNull();
+  const browserResponse = responses.find(
+    (response) => response.url() === imageUrl,
+  );
+  expect(browserResponse.status(), JSON.stringify({ imageUrl })).toBe(200);
+  await expect
+    .poll(() => image.evaluate((element) => element.naturalWidth), {
+      timeout: 60000,
+    })
+    .toBeGreaterThan(0);
+
+  const imageState = await image.evaluate((element) => ({
+    src: element.currentSrc,
+    naturalWidth: element.naturalWidth,
+    naturalHeight: element.naturalHeight,
+  }));
+  expect(imageState.naturalHeight).toBeGreaterThan(0);
+  const url = new URL(imageState.src);
+  const parts = url.pathname.split("/");
+  const thumbnailId = parts.at(-1);
+  expect(parts.slice(-3, -1)).toEqual(["by-file-thumbnail", fileId]);
+  expect(thumbnailId).toMatch(/^[0-9a-f-]{36}$/i);
+
+  expect(browserResponse).toBeTruthy();
+  expect(browserResponse.status()).toBe(200);
+  expect(browserResponse.headers()["content-type"]).toMatch(/^image\//);
+
+  const bodyResponse = await page.request.get(imageState.src);
+  const body = await bodyResponse.body();
+  expect(bodyResponse.status()).toBe(200);
+  expect(bodyResponse.headers()["content-type"]).toMatch(/^image\//);
+  expect(bodyResponse.headers()["cache-control"]).toBe("private, no-store");
+  expect(body.byteLength).toBeGreaterThan(0);
+
+  return {
+    thumbnailId,
+    evidence: {
+      role,
+      path: "/assets/by-file-thumbnail/<file-id>/<thumbnail-id>",
+      status: browserResponse.status(),
+      contentType: browserResponse.headers()["content-type"],
+      byteLength: body.byteLength,
+      naturalWidth: imageState.naturalWidth,
+      naturalHeight: imageState.naturalHeight,
+      cacheControl: bodyResponse.headers()["cache-control"],
+    },
+  };
+}
+
+async function fetchThumbnailStatus(
+  page,
+  fileId,
+  thumbnailId,
+  expectedStatus,
+  role = "project-grantee",
+) {
+  const response = await page.request.get(
+    `/assets/by-file-thumbnail/${fileId}/${thumbnailId}`,
+  );
+  const body = await response.body();
+  expect(response.status()).toBe(expectedStatus);
+  if (expectedStatus === 200) {
+    expect(response.headers()["content-type"]).toMatch(/^image\//);
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    expect(body.byteLength).toBeGreaterThan(0);
+  }
+  return {
+    role,
+    path: "/assets/by-file-thumbnail/<file-id>/<thumbnail-id>",
+    status: response.status(),
+    expectedStatus,
+    contentType: response.headers()["content-type"] ?? null,
+    byteLength: body.byteLength,
+  };
 }
 
 test("organization project creation, dashboard listing and workspace", async ({
@@ -100,6 +284,7 @@ test("organization project creation, dashboard listing and workspace", async ({
   await mkdir(EVIDENCE, { recursive: true });
 
   const { pageErrors, consoleErrors } = collectErrors(page);
+  const thumbnailResponses = recordFileThumbnailResponses(page);
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await waitForDashboard(page);
@@ -240,6 +425,11 @@ test("organization project creation, dashboard listing and workspace", async ({
     .click();
   await page.waitForURL(/screen=dashboard-files/, { timeout: 30000 });
   await expect(page.getByTestId("project-title")).toHaveText(projectName);
+  const organizationThumbnail = await assertFileThumbnailLoaded(
+    page,
+    fileId,
+    thumbnailResponses,
+  );
 
   // Standalone Project navigation still works in the same Team.
   await page.getByTestId("projects-breadcrumb-link").click();
@@ -257,8 +447,38 @@ test("organization project creation, dashboard listing and workspace", async ({
   });
   await expect(page.getByTestId("new-file")).toBeVisible();
 
+  // Standalone Projects use the same File-scoped thumbnail route. A page
+  // reload must fetch and render the thumbnail again.
+  const standaloneFilesUrl = page.url();
+  await page.getByTestId("new-file").click();
+  await page.waitForURL(/screen=workspace/, { timeout: 60000 });
+  await expect(page.getByTestId("viewport")).toBeVisible({ timeout: 60000 });
+  const standaloneFileId = new URL(page.url()).searchParams.get("file-id");
+  expect(standaloneFileId).toMatch(/^[0-9a-f-]{36}$/);
+
+  await page.goto(standaloneFilesUrl, { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#dashboard-drafts-title")).toBeVisible({
+    timeout: 30000,
+  });
+  const standaloneThumbnail = await assertFileThumbnailLoaded(
+    page,
+    standaloneFileId,
+    thumbnailResponses,
+  );
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const refreshedThumbnail = await assertFileThumbnailLoaded(
+    page,
+    standaloneFileId,
+    thumbnailResponses,
+  );
+  expect(refreshedThumbnail.thumbnailId).toBe(standaloneThumbnail.thumbnailId);
+  expect(getFileThumbnailId(standaloneFileId)).toBe(
+    standaloneThumbnail.thumbnailId,
+  );
+
   await writeFile(
-    FIXTURE_FILE,
+    join(EVIDENCE, "p0-011c-fixture.json"),
     JSON.stringify(
       { orgName, organizationId, projectName, projectId, teamId, fileId },
       null,
@@ -269,6 +489,18 @@ test("organization project creation, dashboard listing and workspace", async ({
     join(EVIDENCE, "p0-011c-created.json"),
     JSON.stringify({ rows, grantRows }, null, 2),
   );
+  await writeFile(
+    join(EVIDENCE, "thumbnail-delivery.json"),
+    JSON.stringify(
+      [
+        organizationThumbnail.evidence,
+        standaloneThumbnail.evidence,
+        refreshedThumbnail.evidence,
+      ],
+      null,
+      2,
+    ),
+  );
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
@@ -278,7 +510,10 @@ test("owner manages Project access through the Access Panel", async ({
   page,
 }) => {
   test.setTimeout(5 * 60 * 1000);
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 Access",
+  );
   const { projectId, projectName } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
@@ -395,9 +630,47 @@ test("external grantee without Team membership opens the Workspace", async ({
   baseURL,
 }) => {
   test.setTimeout(5 * 60 * 1000);
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 External Grant",
+    { createFile: true },
+  );
   const { projectId, projectName, teamId, fileId, organizationId } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
+  const ownerThumbnailResponses = recordFileThumbnailResponses(page);
+  await openOrganizationProjectFiles(page, projectName);
+  const ownerThumbnail = await assertFileThumbnailLoaded(
+    page,
+    fileId,
+    ownerThumbnailResponses,
+  );
+
+  // A second Organization references the same stored image. The read must be
+  // scoped to each File so the grantee can render A without reading B.
+  const otherFixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R3 Other Organization",
+    { createFile: true },
+  );
+  await openOrganizationProjectFiles(page, otherFixture.projectName);
+  const otherThumbnail = await assertFileThumbnailLoaded(
+    page,
+    otherFixture.fileId,
+    ownerThumbnailResponses,
+  );
+  const linkedRows = psql(
+    `UPDATE file_thumbnail SET media_id = ${sqlQuote(ownerThumbnail.thumbnailId)}
+      WHERE file_id = ${sqlQuote(otherFixture.fileId)}
+        AND deleted_at IS NULL`,
+  ).trim();
+  expect(linkedRows).toMatch(/^UPDATE [1-9]\d*$/);
+  expect(getFileThumbnailId(otherFixture.fileId)).toBe(
+    ownerThumbnail.thumbnailId,
+  );
+  const forgedThumbnailId =
+    otherThumbnail.thumbnailId === ownerThumbnail.thumbnailId
+      ? randomUUID()
+      : otherThumbnail.thumbnailId;
 
   // The shared synthetic grantee may carry Team links from earlier runs.
   // Clear this Project's Team membership so the test owns its starting state.
@@ -435,6 +708,7 @@ test("external grantee without Team membership opens the Workspace", async ({
   });
   const pageB = await contextB.newPage();
   const errorsB = collectErrors(pageB);
+  const granteeThumbnailResponses = recordFileThumbnailResponses(pageB);
   try {
     // Direct Project access must not grant the Team-scoped project listing.
     const teamList = await rpc(pageB.request, "get-projects", {
@@ -477,6 +751,32 @@ test("external grantee without Team membership opens the Workspace", async ({
     // Open the Workspace through the granted Project.
     await item.getByTestId("organization-project-open").click();
     await pageB.waitForURL(/screen=dashboard-files/, { timeout: 30000 });
+    const granteeThumbnail = await assertFileThumbnailLoaded(
+      pageB,
+      fileId,
+      granteeThumbnailResponses,
+      "direct-project-grantee",
+    );
+    expect(granteeThumbnail.thumbnailId).toBe(ownerThumbnail.thumbnailId);
+    const ownerSharedThumbnail = await fetchThumbnailStatus(
+      page,
+      otherFixture.fileId,
+      ownerThumbnail.thumbnailId,
+      200,
+      "owner",
+    );
+    const crossOrganizationDenied = await fetchThumbnailStatus(
+      pageB,
+      otherFixture.fileId,
+      ownerThumbnail.thumbnailId,
+      404,
+    );
+    const forgedAssociationDenied = await fetchThumbnailStatus(
+      pageB,
+      fileId,
+      forgedThumbnailId,
+      404,
+    );
     const fileCard = pageB.locator('li[class*="grid-item"]').first();
     await expect(fileCard).toBeVisible({ timeout: 30000 });
     // File cards open on double click, exactly as for a native Team member.
@@ -508,6 +808,12 @@ test("external grantee without Team membership opens the Workspace", async ({
       { "project-id": projectId, email: GRANTEE_EMAIL },
     );
     expect(revoke.ok()).toBe(true);
+    const revokedThumbnailDenied = await fetchThumbnailStatus(
+      pageB,
+      fileId,
+      ownerThumbnail.thumbnailId,
+      404,
+    );
 
     expect(
       (await rpc(pageB.request, "get-file", { id: fileId })).status(),
@@ -537,6 +843,27 @@ test("external grantee without Team membership opens the Workspace", async ({
         2,
       ),
     );
+    await writeFile(
+      join(EVIDENCE, "thumbnail-authorization.json"),
+      JSON.stringify(
+        [
+          ownerThumbnail.evidence,
+          otherThumbnail.evidence,
+          {
+            role: "owner",
+            path: "/assets/by-file-thumbnail/<file-id>/<thumbnail-id>",
+            status: ownerSharedThumbnail.status,
+            expectedStatus: ownerSharedThumbnail.expectedStatus,
+            byteLength: ownerSharedThumbnail.byteLength,
+          },
+          crossOrganizationDenied,
+          forgedAssociationDenied,
+          revokedThumbnailDenied,
+        ],
+        null,
+        2,
+      ),
+    );
   } finally {
     await contextB.close();
   }
@@ -551,7 +878,10 @@ test("Team member without a Project grant cannot reach the Project", async ({
   baseURL,
 }) => {
   test.setTimeout(5 * 60 * 1000);
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 Team Scope",
+  );
   const { projectId, projectName, teamId, organizationId } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
@@ -663,43 +993,52 @@ test("Team member without a Project grant cannot reach the Project", async ({
   }
 });
 
-test("fresh login and Organization selection", async ({ browser, baseURL }) => {
+test("fresh login and Organization selection", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(3 * 60 * 1000);
   const email = process.env.LOGOS_ORGANIZATIONS_USER_A_EMAIL;
   const password = process.env.LOGOS_ORGANIZATIONS_USER_A_PASSWORD;
   test.skip(!email || !password, "normal-login credentials required");
 
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 Login",
+  );
   // A new context with no stored session: the login below is a real
   // password login against the isolated runtime.
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 1600, height: 1000 },
   });
-  const page = await context.newPage();
-  const errors = collectErrors(page);
+  const loginPage = await context.newPage();
+  const errors = collectErrors(loginPage);
   try {
-    await page.goto("/?screen=auth-login", { waitUntil: "domcontentloaded" });
-    await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Continue" }).click();
-    await page.waitForURL(/screen=dashboard/, { timeout: 60000 });
-    await waitForDashboard(page);
+    await loginPage.goto("/?screen=auth-login", {
+      waitUntil: "domcontentloaded",
+    });
+    await loginPage.getByLabel("Email").fill(email);
+    await loginPage.getByLabel("Password").fill(password);
+    await loginPage.getByRole("button", { name: "Continue" }).click();
+    await loginPage.waitForURL(/screen=dashboard/, { timeout: 60000 });
+    await waitForDashboard(loginPage);
 
-    await openOrganizations(page);
+    await openOrganizations(loginPage);
     await expect(
-      page.locator('[data-testid="organization-item"]', {
+      loginPage.locator('[data-testid="organization-item"]', {
         hasText: fixture.orgName,
       }),
     ).toHaveCount(1, { timeout: 20000 });
     await expect(
-      page.locator('[data-testid="organization-project-item"]', {
+      loginPage.locator('[data-testid="organization-project-item"]', {
         hasText: fixture.projectName,
       }),
     ).toHaveCount(1, { timeout: 20000 });
 
     // The session is a normal signed session backed by the database.
-    const profile = await rpc(page.request, "get-profile");
+    const profile = await rpc(loginPage.request, "get-profile");
     expect(profile.ok()).toBe(true);
     expect((await profile.json()).email).toBe(email);
 
@@ -719,7 +1058,7 @@ test("fresh login and Organization selection", async ({ browser, baseURL }) => {
     await context.close();
   }
   expect(errors.pageErrors).toEqual([]);
-  expect(errors.consoleErrors).toEqual([]);
+  expect(errors.consoleErrors, JSON.stringify(errors.httpErrors)).toEqual([]);
 });
 
 test("viewer grantee discovers and opens the granted Project", async ({
@@ -728,7 +1067,11 @@ test("viewer grantee discovers and opens the granted Project", async ({
   baseURL,
 }) => {
   test.setTimeout(5 * 60 * 1000);
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 Viewer",
+    { createFile: true },
+  );
   const { projectId, projectName, teamId } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
@@ -845,7 +1188,10 @@ test("viewer grantee discovers and opens the granted Project", async ({
 
 test("owner manages the Organization member directory", async ({ page }) => {
   test.setTimeout(5 * 60 * 1000);
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 Picker",
+  );
   const { organizationId } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
@@ -944,13 +1290,31 @@ test("Project grant can be chosen from the Organization directory", async ({
   page,
 }) => {
   test.setTimeout(5 * 60 * 1000);
-  const fixture = await readFixture();
+  const fixture = await createOrganizationProjectFixture(
+    page,
+    "P0-013-R2 Picker",
+  );
   const { projectId, projectName } = fixture;
   test.skip(!process.env.LOGOS_ORGANIZATIONS_DB, "database fixtures required");
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await waitForDashboard(page);
   await openOrganizations(page);
+
+  const orgItem = page.locator('[data-testid="organization-item"]', {
+    hasText: fixture.orgName,
+  });
+  await orgItem.getByTestId("organization-members-toggle").click();
+  await orgItem.getByTestId("organization-member-email").fill(GRANTEE_EMAIL);
+  await orgItem
+    .getByTestId("organization-member-role-select")
+    .selectOption("organization-member");
+  await orgItem.getByTestId("organization-member-add").click();
+  await expect(
+    orgItem.locator(
+      `[data-testid="organization-member"][data-email="${GRANTEE_EMAIL}"]`,
+    ),
+  ).toHaveCount(1);
 
   const item = page.locator('[data-testid="organization-project-item"]', {
     hasText: projectName,
