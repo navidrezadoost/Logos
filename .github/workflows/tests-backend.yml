@@ -86,14 +86,43 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/.cache/maven-repository" /root/.m2/repository
           ln -s "$GITHUB_WORKSPACE/.cache/gitlibs" /root/.gitlibs
 
+      - name: Wait for test services
+        env:
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
+          PENPOT_TEST_DATABASE_USERNAME: penpot_test
+          PENPOT_TEST_REDIS_URI: "redis://redis/1"
+        run: |
+          printf '%s\n' 'before-readiness' > /tmp/penpot-ci-phase
+          printf '%s\n' 'postgresql=not-checked' 'valkey=not-checked' > /tmp/penpot-ci-services
+          printf '%s\n' 'postgresql-readiness' > /tmp/penpot-ci-phase
+          if timeout 60 bash -c 'until pg_isready -q -h postgres -U penpot_test -d penpot_ci_qa1; do sleep 2; done'; then
+            printf '%s\n' 'postgresql=ready' 'valkey=not-checked' > /tmp/penpot-ci-services
+            printf '%s\n' 'PostgreSQL readiness: PASS'
+          else
+            printf '%s\n' 'postgresql=failed' 'valkey=not-checked' > /tmp/penpot-ci-services
+            printf '%s\n' 'PostgreSQL readiness: FAIL'
+            exit 1
+          fi
+          printf '%s\n' 'valkey-readiness' > /tmp/penpot-ci-phase
+          if timeout 60 bash -c 'until [[ "$(redis-cli -h redis ping 2>/dev/null)" == PONG ]]; do sleep 2; done'; then
+            printf '%s\n' 'postgresql=ready' 'valkey=ready' > /tmp/penpot-ci-services
+            printf '%s\n' 'Valkey readiness: PASS'
+          else
+            printf '%s\n' 'postgresql=ready' 'valkey=failed' > /tmp/penpot-ci-services
+            printf '%s\n' 'Valkey readiness: FAIL'
+            exit 1
+          fi
+
       - name: Fmt
         working-directory: ./backend
         run: |
+          printf '%s\n' 'formatting' > /tmp/penpot-ci-phase
           cljfmt check --parallel=true src/ test/
 
       - name: Lint
         working-directory: ./backend
         run: |
+          printf '%s\n' 'lint' > /tmp/penpot-ci-phase
           clj-kondo --parallel --lint ../common/src/ src/
 
       - name: Tests
@@ -111,8 +140,104 @@ jobs:
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
 
         run: |
-          mkdir -p /tmp/penpot;
+          mkdir -p /tmp/penpot
+          printf '%s\n' 'backend-test-suite' > /tmp/penpot-ci-phase
           clojure -M:dev:test
+
+      - name: Report safe Clojure connection diagnostics
+        if: failure()
+        env:
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
+          PENPOT_TEST_REDIS_URI: "redis://redis/1"
+        run: |
+          python3 - <<'PYCODE'
+          import os
+          import re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          phase_file = Path('/tmp/penpot-ci-phase')
+          allowed_phases = {
+              'before-readiness', 'postgresql-readiness', 'valkey-readiness',
+              'formatting', 'lint', 'backend-test-suite',
+          }
+          try:
+              with phase_file.open() as phase_file_handle:
+                  phase_value = phase_file_handle.read(128).strip()
+          except OSError:
+              phase_value = ''
+          phase = phase_value if phase_value in allowed_phases else 'unknown'
+          print(f'CI phase: {phase}')
+
+          services_file = Path('/tmp/penpot-ci-services')
+          allowed_service_states = {
+              'postgresql=not-checked', 'postgresql=ready', 'postgresql=failed',
+              'valkey=not-checked', 'valkey=ready', 'valkey=failed',
+          }
+          try:
+              with services_file.open() as services_file_handle:
+                  service_values = services_file_handle.read(512).splitlines()
+          except OSError:
+              service_values = []
+          print('Service probe states:')
+          for service_state in service_values:
+              if service_state in allowed_service_states:
+                  print(f'  {service_state}')
+          if not service_values:
+              print('  unavailable')
+
+          allowed_endpoints = {
+              'PENPOT_TEST_DATABASE_URI': ('postgresql', 'postgres', 5432),
+              'PENPOT_TEST_REDIS_URI': ('redis', 'redis', 6379),
+          }
+          default_ports = {'postgresql': 5432, 'redis': 6379}
+          for name, allowed in allowed_endpoints.items():
+              value = os.environ.get(name)
+              if not value:
+                  print('UNAPPROVED_ENDPOINT')
+                  continue
+              try:
+                  parsed = urlsplit(value)
+                  port = parsed.port
+                  if port is None:
+                      port = default_ports.get(parsed.scheme)
+                  endpoint = (parsed.scheme, parsed.hostname, port)
+              except ValueError:
+                  endpoint = None
+              if endpoint == allowed:
+                  print(f'{name} endpoint: {allowed[1]}:{allowed[2]}')
+              else:
+                  print('UNAPPROVED_ENDPOINT')
+
+          reports = sorted(
+              (path for path in Path('/tmp').glob('clojure-*.edn')
+               if not path.is_symlink() and path.is_file()),
+              key=lambda path: path.stat().st_mtime,
+          )
+          if not reports:
+              print('Clojure exception report: unavailable')
+              raise SystemExit(0)
+
+          report = reports[-1]
+          with report.open(errors='replace') as report_file:
+              content = report_file.read(2_000_000)
+          class_match = re.search(r':clojure\.error/class\s+([^\s,}]+)', content)
+          exception_class = class_match.group(1) if class_match else ''
+          if not re.fullmatch(r'[A-Za-z0-9_.$]+', exception_class):
+              exception_class = 'unavailable'
+          print(f'Clojure exception class: {exception_class}')
+
+          frame_pattern = re.compile(
+              r'(?<![A-Za-z0-9_$])(?:backend_tests|app|java\.net|sun\.nio)'
+              r'(?:[.$/][A-Za-z0-9_$-]+)+'
+          )
+          frames = list(dict.fromkeys(frame_pattern.findall(content)))
+          print('Relevant call-site identifiers:')
+          for frame in frames[:30]:
+              print(f'  {frame}')
+          if not frames:
+              print('  unavailable')
+          PYCODE
 
       - name: Save Clojure dependency caches
         if: success()
