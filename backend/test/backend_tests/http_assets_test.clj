@@ -805,8 +805,9 @@
     ;; Falls back to media-id since no thumbnail-id, but still serves
     (t/is (= 204 (::yres/status response)))))
 
-(t/deftest file-thumbnail-by-file-handler-anonymous-with-valid-share-id-succeeds
-  ;; The file-scoped route preserves the existing explicit share capability.
+(t/deftest file-thumbnail-by-file-handler-denies-share-link-only-access
+  ;; A file thumbnail is not bound to a page, so page-scoped share access
+  ;; cannot safely authorize it. Other share-link media routes are unchanged.
   (let [storage (-> (:app.storage/storage th/*system*)
                     configure-storage-backend)
         cfg     (make-handler-cfg storage)
@@ -834,9 +835,7 @@
                                :thumbnail-id (str (:id object))}
                  :query-params {:share-id (str (:id slink))}}
         response (assets/file-thumbnail-by-file-handler cfg request)]
-    (t/is (= 204 (::yres/status response)))
-    (t/is (= "private, no-store"
-             (get-in response [::yres/headers "cache-control"])))))
+    (t/is (= 404 (::yres/status response)))))
 
 (t/deftest file-thumbnail-by-file-handler-share-id-cannot-cross-files
   (let [storage (-> (:app.storage/storage th/*system*)
