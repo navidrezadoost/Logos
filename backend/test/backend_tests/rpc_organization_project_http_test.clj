@@ -970,6 +970,31 @@
       (revoke-project! project-id (:id grantee))
       (t/is (= 404 (:status (get-asset client path-a :cookie (:cookie grantee))))))))
 
+(t/deftest organization-thumbnail-remains-private-with-link-preview
+  (let [client    (http-client)
+        owner     (signup! client 46 "a-thumbnail-private-org@example.com")
+        project   (create-org-project! client (:cookie owner)
+                                       (:default-team-id owner)
+                                       "Private Thumbnail Org")
+        file      (create-file! 46 (->uuid (:project-id project))
+                                (:id owner) "private-thumbnail")
+        thumbnail (put-object! "file-thumbnail" "private organization thumbnail")
+        _         (link-file-thumbnail! (:id file) (:id thumbnail))
+        by-id     (str "/assets/by-id/" (:id thumbnail))
+        by-file   (str "/assets/by-file-thumbnail/"
+                       (:id file) "/" (:id thumbnail))]
+    (doseq [[flag-state flags]
+            [["enabled" (conj cf/flags :link-preview)]
+             ["disabled" (disj cf/flags :link-preview)]]]
+      (t/testing (str "link-preview " flag-state)
+        (with-redefs [cf/flags flags]
+          (t/is (contains? #{401 404} (:status (get-asset client by-id))))
+          (t/is (= 404 (:status (get-asset client by-file))))
+          (let [authorized (get-asset client by-file :cookie (:cookie owner))]
+            (t/is (= 204 (:status authorized)))
+            (t/is (= "private, no-store"
+                     (get-in authorized [:headers "cache-control"])))))))))
+
 (t/deftest page-restricted-share-cannot-fetch-file-thumbnail-over-http
   (let [client    (http-client)
         owner     (signup! client 44 "a-thumbnail-share-owner@example.com")
