@@ -9,6 +9,7 @@ on:
     paths:
       - 'backend/**'
       - 'common/**'
+      - '.github/workflows/tests-backend.yml'
 
     types:
       - opened
@@ -19,10 +20,12 @@ on:
     branches:
       - develop
       - staging
+      - development
 
     paths:
       - 'backend/**'
       - 'common/**'
+      - '.github/workflows/tests-backend.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -35,12 +38,13 @@ jobs:
   test-backend:
     if: ${{ !github.event.pull_request.draft }}
     name: "Backend Tests"
-    runs-on: penpot-extended-runner
+    runs-on: ubuntu-24.04
     container:
-      image: penpotapp/devenv:latest
+      # Registry digest verified on 2026-12-17; hosted canary still required.
+      image: penpotapp/devenv@sha256:ec25527d8873e45044dc059d28ad170135ac02d398c9be082bb1c1289b08d72f
       volumes:
-        - /var/cache/github-runner/m2:/root/.m2
-        - /var/cache/github-runner/gitlib:/root/.gitlibs
+        - ${{ github.workspace }}/.cache/maven-repository:/root/.m2/repository
+        - ${{ github.workspace }}/.cache/gitlibs:/root/.gitlibs
 
     services:
       postgres:
@@ -66,6 +70,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Restore Clojure dependency caches
+        # actions/cache v6.1.0, pinned to its verified release commit.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            .cache/maven-repository
+            .cache/gitlibs
+          key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
 
       - name: Fmt
         working-directory: ./backend
@@ -94,3 +107,13 @@ jobs:
         run: |
           mkdir -p /tmp/penpot;
           clojure -M:dev:test
+
+      - name: Save Clojure dependency caches
+        if: success()
+        # actions/cache v6.1.0, pinned to its verified release commit.
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            .cache/maven-repository
+            .cache/gitlibs
+          key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
