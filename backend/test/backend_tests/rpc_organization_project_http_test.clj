@@ -206,17 +206,7 @@
 (defn- reset-isolated-database
   [next]
   (validate-isolated-target!)
-  (db/transact! th/*pool*
-                (fn [conn]
-                  (db/exec-one! conn ["SET LOCAL rules.deletion_protection TO off"])
-                  (db/exec! conn ["DO $$ DECLARE t text; BEGIN
-                                    FOR t IN SELECT table_name
-                                               FROM information_schema.tables
-                                              WHERE table_schema = 'public'
-                                                AND table_name <> 'migrations'
-                                    LOOP EXECUTE format('TRUNCATE TABLE %I CASCADE', t);
-                                    END LOOP; END $$;"])))
-  (next))
+  (th/database-reset next))
 
 (t/use-fixtures :each (th/serial reset-isolated-database th/clean-storage))
 
@@ -1055,6 +1045,33 @@
                                    {:id share-b-id}))))
     (t/is (= 404 (:status (get-asset client
                                      (str url "?share-id=" share-id)))))))
+
+(t/deftest database-reset-clears-organization-scoped-projects
+  (let [client  (http-client)
+        owner   (signup! client 46 "a-reset-order-owner@example.com")
+        org     (rpc client (:cookie owner) "create-logos-organization"
+                     {:name "Reset Order Organization" :description nil})
+        org-id  (get-in org [:data :id])
+        project (rpc client (:cookie owner) "create-logos-organization-project"
+                     {:organization-id org-id
+                      :team-id (:default-team-id owner)
+                      :name "Reset Order Project"})
+        project-id (get-in project [:data :id])]
+    (t/is (= 200 (:status org)) (pr-str org))
+    (t/is (= 200 (:status project)) (pr-str project))
+    (t/is (= 1 (:n (db-exec-one! "SELECT count(*) AS n FROM logos_organization WHERE id = ?"
+                                 (->uuid org-id)))))
+    (t/is (= 1 (:n (db-exec-one! "SELECT count(*) AS n FROM project WHERE id = ?"
+                                 (->uuid project-id)))))
+
+    ;; Exercise the shared reset against the restrictive project FK, rather
+    ;; than relying on a test-only cascade to hide the table ordering bug.
+    (th/database-reset (fn [] nil))
+
+    (t/is (zero? (:n (db-exec-one! "SELECT count(*) AS n FROM project WHERE id = ?"
+                                   (->uuid project-id)))))
+    (t/is (zero? (:n (db-exec-one! "SELECT count(*) AS n FROM logos_organization WHERE id = ?"
+                                   (->uuid org-id)))))))
 
 (defn- create-font-variant!
   [team-id profile-id]
