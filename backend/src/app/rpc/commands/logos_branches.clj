@@ -3024,9 +3024,14 @@
                               :label (str "branch/merge-checkpoint/" merge-id)
                               :profile-id profile-id
                               :session-id session-id})
+              ;; With the storage file-data backend, the blob write happens
+              ;; outside this SQL transaction and is marked touched first.
+              ;; If the transaction rolls back, storage GC can reclaim that
+              ;; unreferenced blob; the snapshot rows and ledger pointer below
+              ;; still commit or roll back together in PostgreSQL.
               merge-snapshot
               (fsnap/create! cfg snapshot-file
-                             {:created-by "system"
+                             {:created-by "merge"
                               :label (str "branch/merge/" merge-id
                                           "/s=" (:id s)
                                           "/t=" (:id t)
@@ -3057,6 +3062,7 @@
                        :base-merge-id (:merge-history-id preview)
                        :base-snapshot-id (:merge-base-snapshot-id preview)
                        :checkpoint-snapshot-id (:id checkpoint)
+                       :result-snapshot-id (:id merge-snapshot)
                        :new-target-revn new-revn
                        :kind "content"
                        :created-by profile-id

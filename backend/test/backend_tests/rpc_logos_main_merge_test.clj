@@ -227,6 +227,13 @@
                 JOIN file_data AS fd ON (fd.file_id = f.id AND fd.id = f.id)
                WHERE f.id = ?" file-id))
 
+(defn- get-file-snapshot!
+  [profile file-id snapshot-id]
+  (th/command! {::th/type :get-file-snapshot
+                ::rpc/profile-id (:id profile)
+                :file-id file-id
+                :id snapshot-id}))
+
 (defn- terminal-witness
   [review-id file-id page-id]
   (let [review (review-row review-id)
@@ -338,6 +345,103 @@
                                           ::rpc/profile-id (:id reviewer)
                                           :review-id (:id review)})))))))
 
+(t/deftest main-merge-result-survives-gc-and-later-merges
+  (let [{:keys [owner reviewer file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        source-page-id (uuid/next)
+        later-page-id (uuid/next)
+        target-branch (:result (create-branch! owner (:id file) "target-change"))
+        _ (rename-page! owner (:branch-file-id target-branch) page-id "target change")
+        _ (add-page! owner (:branch-file-id branch) source-page-id "source change")
+        target-review (approved-review! (assoc fx :branch target-branch))
+        target-merge (execute-merge! owner (:id target-review)
+                                     (:generation target-review))
+        source-review (approved-review! fx)
+        source-merge (execute-merge! owner (:id source-review)
+                                     (:generation source-review))
+        result-row (exec-one! "SELECT * FROM logos_branch_merge
+                                WHERE id = ?" (:merge-id (:result source-merge)))
+        result-snapshot-id (:result-snapshot-id result-row)]
+    (t/is (nil? (:error target-merge)) (pr-str target-merge))
+    (t/is (nil? (:error source-merge)) (pr-str source-merge))
+    (t/is (some? result-snapshot-id))
+    (t/is (= (:id file) (:target-file-id result-row)))
+    (t/is (= (:new-target-revn result-row)
+             (:revn (exec-one! "SELECT revn FROM file_change WHERE id = ?"
+                               result-snapshot-id))))
+    (t/is (= "merge" (:created-by (exec-one! "SELECT created_by, deleted_at
+                                                 FROM file_change WHERE id = ?"
+                                               result-snapshot-id))))
+    (t/is (nil? (:deleted-at (exec-one! "SELECT deleted_at FROM file_change
+                                         WHERE id = ?" result-snapshot-id))))
+    (let [snapshot (:result (get-file-snapshot! owner (:id file)
+                                               result-snapshot-id))]
+      (t/is (= (:new-target-revn result-row) (:revn snapshot)))
+      (t/is (some? (:data snapshot)))
+      (t/is (= "target change"
+               (get-in snapshot [:data :pages-index page-id :name])))
+      (t/is (some? (get-in snapshot [:data :pages-index source-page-id]))))
+
+    (t/testing "current File authorization gates historical reads"
+      (let [unrelated (th/create-profile* 3 {:is-active true})
+            denied (get-file-snapshot! unrelated (:id file) result-snapshot-id)]
+        (t/is (th/ex-of-code? (:error denied) :object-not-found))))
+
+    (t/testing "ordinary GC preserves the exact result repeatedly"
+      (th/run-task! :objects-gc {:skip-delay true})
+      (th/run-task! :objects-gc {:skip-delay true})
+      (let [snapshot (:result (get-file-snapshot! owner (:id file)
+                                                   result-snapshot-id))]
+        (t/is (= (:new-target-revn result-row) (:revn snapshot)))
+        (t/is (= "target change"
+                 (get-in snapshot [:data :pages-index page-id :name])))
+        (t/is (some? (get-in snapshot [:data :pages-index source-page-id])))))
+
+    (t/testing "a later Main merge does not replace the earlier result"
+      (let [later-branch (:result (create-branch! owner (:id file) "later"))]
+        (add-page! owner (:branch-file-id later-branch) later-page-id "later change")
+        (let [later-review (approved-review! (assoc fx :branch later-branch))
+              later-merge (execute-merge! owner (:id later-review)
+                                          (:generation later-review))
+              snapshot (:result (get-file-snapshot! owner (:id file)
+                                                    result-snapshot-id))]
+          (t/is (nil? (:error later-merge)) (pr-str later-merge))
+          (t/is (some? (get-in (bfc/get-file th/*system* (:id file)
+                                             :migrate? false :realize? true)
+                               [:data :pages-index later-page-id])))
+          (t/is (nil? (get-in snapshot [:data :pages-index later-page-id])))
+          (t/is (= "target change"
+                   (get-in snapshot [:data :pages-index page-id :name]))))))
+
+    (t/testing "revoked File access blocks historical reads"
+      (revoke-project-grant! (:id (:project fx)) (:id reviewer))
+      (let [denied (get-file-snapshot! reviewer (:id file) result-snapshot-id)]
+        (t/is (th/ex-of-code? (:error denied) :object-not-found))))))
+
+(t/deftest missing-merge-result-is-not-reconstructed-from-source-checkpoint
+  (let [{:keys [owner file branch] :as fx} (fixture)
+        page-id (default-page-id (:id file))
+        _ (rename-page! owner (:branch-file-id branch) page-id "source result")
+        review (approved-review! fx)
+        merged (execute-merge! owner (:id review) (:generation review))
+        merge-id (:merge-id (:result merged))
+        row (exec-one! "SELECT * FROM logos_branch_merge WHERE id = ?" merge-id)
+        result-snapshot-id (:result-snapshot-id row)]
+    (t/is (nil? (:error merged)) (pr-str merged))
+    (t/is (some? result-snapshot-id))
+    ;; Model a legacy ledger row whose result payload has already been
+    ;; collected. Its source checkpoint must not stand in for the result.
+    (exec-one! "UPDATE logos_branch_merge SET result_snapshot_id = NULL
+                 WHERE id = ?" merge-id)
+    (exec-one! "UPDATE file_change SET deleted_at = now() - interval '1 day'
+                 WHERE id = ?" result-snapshot-id)
+    (exec-one! "UPDATE file_data SET deleted_at = now() - interval '1 day'
+                 WHERE file_id = ? AND id = ? AND type = 'snapshot'"
+               (:id file) result-snapshot-id)
+    (th/run-task! :objects-gc {:skip-delay true})
+    (let [out (get-file-snapshot! owner (:id file) result-snapshot-id)]
+      (t/is (th/ex-of-code? (:error out) :snapshot-not-found)))))
+
 (t/deftest failed-main-merge-rolls-back-and-publishes-after-commit
   (let [{:keys [owner file branch] :as fx} (fixture)
         page-id    (default-page-id (:branch-file-id branch))
@@ -360,6 +464,9 @@
     (t/is (= before {:revn (main-revn (:id file))
                      :page-name (page-name (:id file) page-id)}))
     (t/is (empty? (ledger-rows)))
+    (t/is (zero? (:n (exec-one! "SELECT count(*) AS n FROM file_change
+                                  WHERE created_by = 'merge'")))
+          "rollback must not leave a committed result or source checkpoint")
     (t/is (= "approved" (:status (review-row (:id review)))))
     (t/is (empty? @published) "rollback must not publish a success event")
 
@@ -939,9 +1046,15 @@
                                         (execute-merge!
                                          owner (:id review) (:generation review)))))
         outs    (mapv deref calls)
-        statuses (mapv #(get-in % [:result :status]) outs)]
+        statuses (mapv #(get-in % [:result :status]) outs)
+        ledger (first (ledger-rows))
+        replay (first (filter #(= "already-merged" (get-in % [:result :status]))
+                              outs))]
     (t/is (= 0 (count (filter :error outs))) (pr-str outs))
     (t/is (= #{"ok" "already-merged"} (set statuses)) (pr-str statuses))
+    (t/is (some? (:result-snapshot-id ledger)))
+    (t/is (= (:result-snapshot-id ledger)
+             (get-in replay [:result :merge-snapshot-id])))
     (t/is (= (inc before) (main-revn (:id file))))
     (t/is (= 1 (count (ledger-rows))))
     (t/is (= 1 (count (filter #(= "merged" (:event-type %))

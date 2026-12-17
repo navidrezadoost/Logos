@@ -147,12 +147,16 @@
        " AND c.file_id = ?
          AND c.id = ?
          AND c.created_by = 'merge'
-         AND c.deleted_at IS NULL"))
+         AND c.deleted_at IS NULL
+         AND EXISTS (SELECT 1
+                       FROM logos_branch_merge AS m
+                      WHERE m.checkpoint_snapshot_id = c.id
+                        AND m.source_file_id = c.file_id
+                        AND m.source_revn = c.revn)"))
 
 (defn get-merge-checkpoint
-  "Load a durable merge checkpoint as a fully decoded file. Only
-   `created_by = 'merge'` rows are readable here. Returns nil when the
-   checkpoint is missing or no longer durable, so callers can report
+  "Load a durable source checkpoint tied to its merge-ledger row. Returns nil
+   when the checkpoint is missing or no longer durable, so callers can report
    unavailable merge history instead of failing."
   [cfg file-id snapshot-id]
   (try
@@ -161,6 +165,49 @@
          (decode-snapshot)
          (fdata/resolve-file-data cfg)
          (fdata/decode-file-data cfg))
+    (catch clojure.lang.ExceptionInfo cause
+      (if (= :not-found (:type (ex-data cause)))
+        nil
+        (throw cause)))))
+
+(def ^:private sql:get-merge-result
+  (str "WITH snapshots AS (" sql:snapshots ")"
+       " SELECT s.*
+           FROM snapshots AS s
+           JOIN logos_branch_merge AS m
+             ON (m.result_snapshot_id = s.id
+                 AND m.target_file_id = s.file_id)
+           JOIN logos_branch AS source_branch
+             ON (source_branch.id = m.source_branch_id
+                 AND source_branch.file_id = m.file_id
+                 AND source_branch.branch_file_id = m.source_file_id)
+           JOIN logos_branch AS target_branch
+             ON (target_branch.id = m.target_branch_id
+                 AND target_branch.file_id = m.file_id
+                 AND target_branch.branch_file_id = m.target_file_id)
+          WHERE s.file_id = ?
+            AND s.id = ?
+            AND s.created_by = 'merge'
+            AND s.deleted_at IS NULL
+            AND s.revn = m.new_target_revn
+            AND m.kind = 'content'"))
+
+(defn get-merge-result
+  "Load a durable target result only when the merge ledger binds the snapshot
+  to this target File, its branch lineage and the recorded resulting revision.
+  Returns nil for legacy rows or payloads that no longer exist. Callers must
+  enforce current File read permission before using this reader."
+  [cfg file-id snapshot-id]
+  (try
+    (when-let [snapshot (db/get-with-sql cfg [sql:get-merge-result
+                                              file-id snapshot-id]
+                                         {::db/remove-deleted false})]
+      (let [file (->> snapshot
+                      (decode-snapshot)
+                      (fdata/resolve-file-data cfg)
+                      (fdata/decode-file-data cfg))]
+        (when (some? (:data file))
+          file)))
     (catch clojure.lang.ExceptionInfo cause
       (if (= :not-found (:type (ex-data cause)))
         nil

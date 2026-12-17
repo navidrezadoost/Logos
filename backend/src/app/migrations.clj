@@ -563,7 +563,10 @@
     :fn (mg/resource "app/migrations/sql/0167-add-logos-branch-handoff.sql")}
 
    {:name "0168-add-logos-branch-handoff-lifecycle"
-    :fn (mg/resource "app/migrations/sql/0168-add-logos-branch-handoff-lifecycle.sql")}])
+    :fn (mg/resource "app/migrations/sql/0168-add-logos-branch-handoff-lifecycle.sql")}
+
+   {:name "0169-add-logos-merge-result-snapshot"
+    :fn (mg/resource "app/migrations/sql/0169-add-logos-merge-result-snapshot.sql")}])
 
 (defn apply-migrations!
   [pool name migrations]

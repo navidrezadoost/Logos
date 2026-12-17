@@ -1034,23 +1034,29 @@
   "Replay of a completed execution. It reads the durable outcome and writes
    nothing, so a retried request cannot apply the submission twice."
   [cfg conn review profile-id]
-  {:status "already-merged"
-   :review-id (:id review)
-   :generation (:generation review)
-   :merge-id (:merged-merge-id review)
-   :source-branch-id (:source-branch-id review)
-   :target-branch-id (:target-branch-id review)
-   :source-revn (:source-revn review)
-   :target-revn (:target-revn review)
-   :base-revn (:base-revn review)
-   :base-kind (:base-kind review)
-   :merge-history-id (:merge-history-id review)
-   :merge-base-snapshot-id (:base-snapshot-id review)
-   :new-target-revn (:merged-revn review)
-   :applied {}
-   :merged-at (:merged-at review)
-   :merged-by (:merged-by review)
-   :review (review->summary cfg conn review profile-id)})
+  (let [merge (when (:merged-merge-id review)
+                (db/exec-one! conn ["SELECT result_snapshot_id
+                                      FROM logos_branch_merge
+                                     WHERE id = ?"
+                                    (:merged-merge-id review)]))]
+    {:status "already-merged"
+     :review-id (:id review)
+     :generation (:generation review)
+     :merge-id (:merged-merge-id review)
+     :source-branch-id (:source-branch-id review)
+     :target-branch-id (:target-branch-id review)
+     :source-revn (:source-revn review)
+     :target-revn (:target-revn review)
+     :base-revn (:base-revn review)
+     :base-kind (:base-kind review)
+     :merge-history-id (:merge-history-id review)
+     :merge-base-snapshot-id (:base-snapshot-id review)
+     :merge-snapshot-id (:result-snapshot-id merge)
+     :new-target-revn (:merged-revn review)
+     :applied {}
+     :merged-at (:merged-at review)
+     :merged-by (:merged-by review)
+     :review (review->summary cfg conn review profile-id)}))
 
 (defn- merge-approved-review
   [{:keys [::db/conn] :as cfg}
