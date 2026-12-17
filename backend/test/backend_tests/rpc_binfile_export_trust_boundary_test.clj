@@ -196,48 +196,48 @@
   ;; fail the library read check. The RPC layer strips qualified keys and
   ;; the command never reads them, so the gate still denies.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-lib-id]} (build-attacker-and-victim)]
-       (t/is (nil? (perms/get-file-read-permissions
-                    (assoc th/*system* ::db/pool th/*pool*)
-                    (:id attacker)
-                    victim-lib-id))
-             "attacker must not read the victim library")
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-lib-id]} (build-attacker-and-victim)]
+        (t/is (nil? (perms/get-file-read-permissions
+                     (assoc th/*system* ::db/pool th/*pool*)
+                     (:id attacker)
+                     victim-lib-id))
+              "attacker must not read the victim library")
 
-       (doseq [extra [{::bfc/trusted-export? true}
-                      {:app.binfile.common/trusted-export? true}
-                      {:trusted-export? true}
-                      {::bfc/library-access-fn (constantly true)}
-                      {::bfc/ids #{attacker-root-id victim-lib-id}}]]
-         (let [result (consume-export
-                       (merge {::th/type :export-binfile
-                               ::rpc/profile-id (:id attacker)
-                               ::rpc/auth-type :session
-                               :file-id attacker-root-id
-                               :type :include-libraries}
-                              extra))
-               err    (stream-error result)]
-           (t/is (some? err)
-                 (str "trust injection must not bypass the gate: " (pr-str extra)))
-           (t/is (= :not-found (:type err))
-                 (str "the denial must be a permission miss: " (pr-str extra)))
-           ;; No successful `:end` artifact was produced.
-           (t/is (nil? (some (fn [[ev _]] (when (= :end ev) true)) (:events result))))))))))
+        (doseq [extra [{::bfc/trusted-export? true}
+                       {:app.binfile.common/trusted-export? true}
+                       {:trusted-export? true}
+                       {::bfc/library-access-fn (constantly true)}
+                       {::bfc/ids #{attacker-root-id victim-lib-id}}]]
+          (let [result (consume-export
+                        (merge {::th/type :export-binfile
+                                ::rpc/profile-id (:id attacker)
+                                ::rpc/auth-type :session
+                                :file-id attacker-root-id
+                                :type :include-libraries}
+                               extra))
+                err    (stream-error result)]
+            (t/is (some? err)
+                  (str "trust injection must not bypass the gate: " (pr-str extra)))
+            (t/is (= :not-found (:type err))
+                  (str "the denial must be a permission miss: " (pr-str extra)))
+            ;; No successful `:end` artifact was produced.
+            (t/is (nil? (some (fn [[ev _]] (when (= :end ev) true)) (:events result))))))))))
 
 (t/deftest untrusted-user-export-without-grant-is-denied
   ;; Baseline for the injection cases: with no grant at all, the ordinary
   ;; command export is denied with the same not-found shape.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
-           result (consume-export {::th/type :export-binfile
-                                   ::rpc/profile-id (:id attacker)
-                                   ::rpc/auth-type :session
-                                   :file-id attacker-root-id
-                                   :type :include-libraries})
-           err (stream-error result)]
-       (t/is (some? err))
-       (t/is (= :not-found (:type err)))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
+            result (consume-export {::th/type :export-binfile
+                                    ::rpc/profile-id (:id attacker)
+                                    ::rpc/auth-type :session
+                                    :file-id attacker-root-id
+                                    :type :include-libraries})
+            err (stream-error result)]
+        (t/is (some? err))
+        (t/is (= :not-found (:type err)))))))
 
 ;; --- §3.2: authentication is required
 
@@ -245,31 +245,31 @@
   ;; The RPC layer requires a profile id. With none, the command cannot run
   ;; the root read check and the call fails as authentication-required.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
-           result (consume-export {::th/type :export-binfile
-                                   :file-id attacker-root-id
-                                   :type :include-libraries})
-           err (stream-error result)]
-       (t/is (some? err))
-       (t/is (= :authentication (:type err)))
-       (t/is (= :authentication-required (:code err)))))))
+    (fn []
+      (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
+            result (consume-export {::th/type :export-binfile
+                                    :file-id attacker-root-id
+                                    :type :include-libraries})
+            err (stream-error result)]
+        (t/is (some? err))
+        (t/is (= :authentication (:type err)))
+        (t/is (= :authentication-required (:code err)))))))
 
 (t/deftest non-member-cannot-export-a-file
   ;; An authenticated caller with no relation to the file's project is
   ;; denied at the root read check, before any library gate runs.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
-           outsider (th/create-profile* 24 {:email "tb-outsider@example.com" :is-active true})
-           result (consume-export {::th/type :export-binfile
-                                   ::rpc/profile-id (:id outsider)
-                                   ::rpc/auth-type :session
-                                   :file-id attacker-root-id
-                                   :type :include-libraries})
-           err (stream-error result)]
-       (t/is (some? err))
-       (t/is (= :not-found (:type err)))))))
+    (fn []
+      (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
+            outsider (th/create-profile* 24 {:email "tb-outsider@example.com" :is-active true})
+            result (consume-export {::th/type :export-binfile
+                                    ::rpc/profile-id (:id outsider)
+                                    ::rpc/auth-type :session
+                                    :file-id attacker-root-id
+                                    :type :include-libraries})
+            err (stream-error result)]
+        (t/is (some? err))
+        (t/is (= :not-found (:type err)))))))
 
 ;; --- §3.3: /dbg authorization classification
 
@@ -315,49 +315,49 @@
   ;; next-request revocation contract: no retroactive guarantee, but a
   ;; request that starts after the revocation is refused.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-project-id victim-lib-id]}
-           (build-attacker-and-victim)]
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-project-id victim-lib-id]}
+            (build-attacker-and-victim)]
 
-       (th/create-project-role* {:project-id victim-project-id
-                                 :profile-id (:id attacker)
-                                 :role :viewer})
-       (t/is (some? (perms/get-file-read-permissions
+        (th/create-project-role* {:project-id victim-project-id
+                                  :profile-id (:id attacker)
+                                  :role :viewer})
+        (t/is (some? (perms/get-file-read-permissions
+                      (assoc th/*system* ::db/pool th/*pool*)
+                      (:id attacker)
+                      victim-lib-id))
+              "grant must be live before the export")
+
+        (let [{:keys [error path]}
+              (try-export! (export-cfg [attacker-root-id]
+                                       {:access? true :profile-id (:id attacker)}))]
+          (t/is (nil? error) "granted export must succeed")
+          (t/is (some? path)))
+
+        (th/db-delete! :project-profile-rel {:project-id victim-project-id
+                                             :profile-id (:id attacker)})
+        (t/is (nil? (perms/get-file-read-permissions
                      (assoc th/*system* ::db/pool th/*pool*)
                      (:id attacker)
                      victim-lib-id))
-             "grant must be live before the export")
+              "grant must be gone after revocation")
 
-       (let [{:keys [error path]}
-             (try-export! (export-cfg [attacker-root-id]
-                                      {:access? true :profile-id (:id attacker)}))]
-         (t/is (nil? error) "granted export must succeed")
-         (t/is (some? path)))
-
-       (th/db-delete! :project-profile-rel {:project-id victim-project-id
-                                            :profile-id (:id attacker)})
-       (t/is (nil? (perms/get-file-read-permissions
-                    (assoc th/*system* ::db/pool th/*pool*)
-                    (:id attacker)
-                    victim-lib-id))
-             "grant must be gone after revocation")
-
-       (let [err (export-error
-                  (export-cfg [attacker-root-id]
-                              {:access? true :profile-id (:id attacker)}))]
-         (t/is (= :not-found (th/ex-type err))
-               "a request after revocation must be denied"))))))
+        (let [err (export-error
+                   (export-cfg [attacker-root-id]
+                               {:access? true :profile-id (:id attacker)}))]
+          (t/is (= :not-found (th/ex-type err))
+                "a request after revocation must be denied"))))))
 
 (t/deftest revocation-before-export-denies
   ;; Revoke before the export: the attacker never had a grant for this run,
   ;; so the export is denied. Guards against caching grants across requests.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
-           err (export-error
-                (export-cfg [attacker-root-id]
-                            {:access? true :profile-id (:id attacker)}))]
-       (t/is (= :not-found (th/ex-type err)))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
+            err (export-error
+                 (export-cfg [attacker-root-id]
+                             {:access? true :profile-id (:id attacker)}))]
+        (t/is (= :not-found (th/ex-type err)))))))
 
 ;; --- §5: atomic denial holds and writes no bytes
 
@@ -381,66 +381,66 @@
   ;; so no file data can reach the caller. The only bytes on the stream are
   ;; the empty-archive close record.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
-           cfg (-> th/*system*
-                   (assoc ::bfc/ids #{attacker-root-id})
-                   (assoc ::bfc/export-type :include-libraries)
-                   (assoc ::bfc/library-access-fn
-                          (access-predicate (:id attacker))))
-           output (java.io.ByteArrayOutputStream.)
-           err (try
-                 (bf.v3/export-files! cfg output)
-                 nil
-                 (catch Throwable e e))]
-       (t/is (some? err) "the export must throw on an unreadable library")
-       (t/is (= :not-found (th/ex-type err)))
-       (t/is (empty? (zip-entry-names (.toByteArray output)))
-             "no archive entry may be written before the gate denies")))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
+            cfg (-> th/*system*
+                    (assoc ::bfc/ids #{attacker-root-id})
+                    (assoc ::bfc/export-type :include-libraries)
+                    (assoc ::bfc/library-access-fn
+                           (access-predicate (:id attacker))))
+            output (java.io.ByteArrayOutputStream.)
+            err (try
+                  (bf.v3/export-files! cfg output)
+                  nil
+                  (catch Throwable e e))]
+        (t/is (some? err) "the export must throw on an unreadable library")
+        (t/is (= :not-found (th/ex-type err)))
+        (t/is (empty? (zip-entry-names (.toByteArray output)))
+              "no archive entry may be written before the gate denies")))))
 
 (t/deftest denial-writes-no-entry-v1
   ;; v1 keeps the same atomic-denial contract: the gate throws before the
   ;; `:v1/metadata` section writes any entry.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
-           cfg (-> th/*system*
-                   (assoc ::bfc/ids #{attacker-root-id})
-                   (assoc ::bfc/include-libraries true)
-                   (assoc ::bfc/library-access-fn
-                          (access-predicate (:id attacker))))
-           output (java.io.ByteArrayOutputStream.)
-           err (try
-                 (bf.v1/export-files! cfg output)
-                 nil
-                 (catch Throwable e e))]
-       (t/is (some? err) "v1 must refuse on an unreadable library")
-       (t/is (= :not-found (th/ex-type err)))
-       (t/is (empty? (zip-entry-names (.toByteArray output)))
-             "v1 must write no archive entry before the gate denies")))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (build-attacker-and-victim)
+            cfg (-> th/*system*
+                    (assoc ::bfc/ids #{attacker-root-id})
+                    (assoc ::bfc/include-libraries true)
+                    (assoc ::bfc/library-access-fn
+                           (access-predicate (:id attacker))))
+            output (java.io.ByteArrayOutputStream.)
+            err (try
+                  (bf.v1/export-files! cfg output)
+                  nil
+                  (catch Throwable e e))]
+        (t/is (some? err) "v1 must refuse on an unreadable library")
+        (t/is (= :not-found (th/ex-type err)))
+        (t/is (empty? (zip-entry-names (.toByteArray output)))
+              "v1 must write no archive entry before the gate denies")))))
 
 (t/deftest trusted-export-skips-gate
   ;; The trusted path (the `/dbg` handler) carries the marker, so the same
   ;; unreadable library does not block it. This pins the trust boundary:
   ;; only the explicit marker bypasses the gate.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
-           output (java.io.ByteArrayOutputStream.)]
-       (t/is (nil? (try
-                     (bf.v3/export-files! (export-cfg [attacker-root-id] {:trusted? true})
-                                          output)
-                     nil
-                     (catch Throwable e e)))
-             "a trusted export must not be blocked by the gate")
-       (t/is (pos? (.size output)))))))
+    (fn []
+      (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
+            output (java.io.ByteArrayOutputStream.)]
+        (t/is (nil? (try
+                      (bf.v3/export-files! (export-cfg [attacker-root-id] {:trusted? true})
+                                           output)
+                      nil
+                      (catch Throwable e e)))
+              "a trusted export must not be blocked by the gate")
+        (t/is (pos? (.size output)))))))
 
 (t/deftest missing-predicate-fails-closed
   ;; A user-reachable export with neither a predicate nor the trust marker
   ;; must fail closed with the validation error, never export every library.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
-           err (export-error (export-cfg [attacker-root-id] {}))]
-       (t/is (= :validation (th/ex-type err)))
-       (t/is (= :unauthorized-export (th/ex-code err)))))))
+    (fn []
+      (let [{:keys [attacker-root-id]} (build-attacker-and-victim)
+            err (export-error (export-cfg [attacker-root-id] {}))]
+        (t/is (= :validation (th/ex-type err)))
+        (t/is (= :unauthorized-export (th/ex-code err)))))))

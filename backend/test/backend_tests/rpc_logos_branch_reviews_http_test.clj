@@ -412,7 +412,7 @@
                                  :name "Handoff HTTP Project"})
                            [:data :id])
         file-id (get-in (rpc client-a cookie-a "create-file"
-                            {:project-id project-id :name "handoff-main"})
+                             {:project-id project-id :name "handoff-main"})
                         [:data :id])
         branch (rpc client-a cookie-a "create-logos-branch"
                     {:file-id file-id :name "handoff-feature"})
@@ -480,9 +480,9 @@
                                    "cancel-logos-branch-handoff"
                                    {:handoff-id handoff-id}))))
         (let [events-before (:n (db-exec-one!
-                                "SELECT count(*) AS n FROM logos_branch_handoff_event
+                                 "SELECT count(*) AS n FROM logos_branch_handoff_event
                                   WHERE handoff_id = ?"
-                                (->uuid handoff-id)))]
+                                 (->uuid handoff-id)))]
           (t/is (= 200 (:status (rpc client-a cookie-a
                                      "cancel-logos-branch-handoff"
                                      {:handoff-id handoff-id}))))
@@ -545,7 +545,7 @@
                                  :name "Handoff Stale Project"})
                            [:data :id])
         file-id (get-in (rpc client-a cookie-a "create-file"
-                            {:project-id project-id :name "handoff-stale-main"})
+                             {:project-id project-id :name "handoff-stale-main"})
                         [:data :id])
         branch (rpc client-a cookie-a "create-logos-branch"
                     {:file-id file-id :name "handoff-stale-feature"})

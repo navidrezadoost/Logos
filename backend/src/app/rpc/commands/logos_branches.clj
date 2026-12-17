@@ -61,7 +61,6 @@
    [app.util.blob :as blob]
    [app.util.services :as sv]
    [clojure.datafy :refer [datafy]]
-   [clojure.set :as set]
    [clojure.string :as str]))
 
 (def ^:private max-name-length 120)
@@ -519,63 +518,63 @@
     (validate-name! name)
     (let [{:keys [root parent source]}
           (resolve-branch-source conn {:file-id file-id
-                                       :source-branch-id source-branch-id})]
-      (let [authorized-file-id (if parent (:branch-file-id parent) file-id)]
-        (files/check-edition-permissions! cfg profile-id authorized-file-id)
-        (when parent
-          (ancestry-chain conn parent))
-        (let [timestamp (ct/now)]
-          (ensure-main-branch! conn root timestamp)
-          ;; Serialize with `update-file`, which takes the same advisory lock on
-          ;; the file id. This keeps the decoded source, the fork snapshot and
-          ;; the copied working file on one logical revision even when the
-          ;; source is edited concurrently.
-          (db/xact-lock! conn (:id source))
-          ;; Re-check the caller's edit authority over the branch file while
-          ;; holding the shared Project row lock the Team role writers and the
-          ;; Organization Project grant writers conflict with. The advisory
-          ;; lock is taken first to keep the order File -> Project, matching
-          ;; `update-file` and `merge-logos-branch`; a demotion that committed
-          ;; while this call waited is seen, and one that tries to commit after
-          ;; waits for this transaction.
-          (files/check-file-edit-under-lock! cfg profile-id authorized-file-id)
-          (let [branch-id      (uuid/next)
-                decoded        (bfc/get-file cfg (:id source)
-                                             :migrate? false
-                                             :realize? true)
-                source-revn    (:revn decoded)
-                fork           (create-fork-snapshot! cfg {:source decoded
-                                                           :profile-id profile-id
-                                                           :branch-id branch-id})
-                branch-file-id (create-working-file! cfg {:source decoded
-                                                          :profile-id profile-id
-                                                          :name name})
-                branch
-                (try
-                  (db/exec-one! conn [sql:insert-branch
-                                      branch-id
-                                      file-id
-                                      branch-file-id
-                                      name
-                                      profile-id
-                                      (or (:id parent) file-id)
-                                      source-revn
-                                      (:id fork)
-                                      timestamp
-                                      timestamp])
-                  (catch java.sql.SQLException cause
-                    (translate-constraint-error! cause)))]
-            (-> (get-branch-row conn (:id branch))
-                (branch-row->summary)
-                (rph/with-meta {::audit/props
-                                {:id branch-id
-                                 :file-id file-id
-                                 :project-id (:project-id root)
-                                 :branch-file-id branch-file-id
-                                 :source-branch-id (or (:id parent) file-id)
-                                 :source-revn source-revn
-                                 :fork-snapshot-id (:id fork)
-                                 :name name}}))))))))
+                                       :source-branch-id source-branch-id})
+          authorized-file-id (if parent (:branch-file-id parent) file-id)]
+      (files/check-edition-permissions! cfg profile-id authorized-file-id)
+      (when parent
+        (ancestry-chain conn parent))
+      (let [timestamp (ct/now)]
+        (ensure-main-branch! conn root timestamp)
+        ;; Serialize with `update-file`, which takes the same advisory lock on
+        ;; the file id. This keeps the decoded source, the fork snapshot and
+        ;; the copied working file on one logical revision even when the
+        ;; source is edited concurrently.
+        (db/xact-lock! conn (:id source))
+        ;; Re-check the caller's edit authority over the branch file while
+        ;; holding the shared Project row lock the Team role writers and the
+        ;; Organization Project grant writers conflict with. The advisory
+        ;; lock is taken first to keep the order File -> Project, matching
+        ;; `update-file` and `merge-logos-branch`; a demotion that committed
+        ;; while this call waited is seen, and one that tries to commit after
+        ;; waits for this transaction.
+        (files/check-file-edit-under-lock! cfg profile-id authorized-file-id)
+        (let [branch-id      (uuid/next)
+              decoded        (bfc/get-file cfg (:id source)
+                                           :migrate? false
+                                           :realize? true)
+              source-revn    (:revn decoded)
+              fork           (create-fork-snapshot! cfg {:source decoded
+                                                         :profile-id profile-id
+                                                         :branch-id branch-id})
+              branch-file-id (create-working-file! cfg {:source decoded
+                                                        :profile-id profile-id
+                                                        :name name})
+              branch
+              (try
+                (db/exec-one! conn [sql:insert-branch
+                                    branch-id
+                                    file-id
+                                    branch-file-id
+                                    name
+                                    profile-id
+                                    (or (:id parent) file-id)
+                                    source-revn
+                                    (:id fork)
+                                    timestamp
+                                    timestamp])
+                (catch java.sql.SQLException cause
+                  (translate-constraint-error! cause)))]
+          (-> (get-branch-row conn (:id branch))
+              (branch-row->summary)
+              (rph/with-meta {::audit/props
+                              {:id branch-id
+                               :file-id file-id
+                               :project-id (:project-id root)
+                               :branch-file-id branch-file-id
+                               :source-branch-id (or (:id parent) file-id)
+                               :source-revn source-revn
+                               :fork-snapshot-id (:id fork)
+                               :name name}})))))))
 
 ;; --- Command: Get Branches
 
@@ -1118,12 +1117,6 @@
             :kind (name name-class) :op "renamed"
             :changed-keys [:name]}])))))
 
-(def ^:private opaque-component-key
-  "The composite key that holds the whole `:components` map. It is opaque on
-   its own, but `compare-components` supersedes it with a richer per-component
-   entry whenever there is at least one component change."
-  :components)
-
 (defn- compare-file-data
   "Any remaining top-level file data change outside pages and library maps is
    reported as unsupported. Mergeable library maps are compared per asset by
@@ -1407,7 +1400,7 @@
    stowed in `:objects`, so the per-shape comparison sees it unchanged and
    would otherwise mis-report a source edit as `source-only`; the delete check
    runs before the subtree check for that reason."
-  [changed-keys b-data s-data t-data comp-id b s t hazards object-changes]
+  [changed-keys b s t hazards object-changes]
   (let [b-deleted (boolean (:deleted b))
         s-deleted (boolean (:deleted s))
         t-deleted (boolean (:deleted t))
@@ -1548,8 +1541,7 @@
         hazards (cond-> (into (or (component-hazards s-data s) #{})
                               (or (component-hazards t-data t) #{}))
                   (= :hazard name-state) (conj :C2))
-        kind (component-op changed-keys b-data s-data t-data comp-id b s t
-                           hazards object-changes)]
+        kind (component-op changed-keys b s t hazards object-changes)]
     (cond
       (and (empty? changed-keys) (nil? object-changes)
            (not visibility-changed?))
@@ -1965,7 +1957,7 @@
   "Return the first invariant violation that applying the source-only token
    entries would cause, or nil when the merged library is safe."
   [b-data s-data t-data entries]
-  (let [b-idx (token-index (tokens-lib-of b-data))
+  (let [_b-idx (token-index (tokens-lib-of b-data))
         s-idx (token-index (tokens-lib-of s-data))
         t-idx (token-index (tokens-lib-of t-data))
         entries (vec entries)]
@@ -2002,14 +1994,6 @@
                %)
             entries)
       entries)))
-
-(defn- token-entries-actionable?
-  "True when there is at least one token entry and every one is appliable, so
-   the preview can drop the opaque `:tokens-lib`/`:tokens-status` file entries
-   and `token-merge-ops` can apply the changes."
-  [entries]
-  (boolean (and (seq entries)
-                (every? #(= "source-only" (:kind %)) entries))))
 
 (defn- compute-preview
   [b-data s-data t-data]

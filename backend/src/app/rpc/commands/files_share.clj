@@ -15,9 +15,9 @@
    [app.loggers.audit :as-alias audit]
    [app.rpc :as-alias rpc]
    [app.rpc.commands.files :as files]
-   [app.rpc.permissions :as perms]
    [app.rpc.doc :as-alias doc]
    [app.rpc.helpers :as rph]
+   [app.rpc.permissions :as perms]
    [app.util.services :as sv]))
 
 ;; --- MUTATION: Create Share Link

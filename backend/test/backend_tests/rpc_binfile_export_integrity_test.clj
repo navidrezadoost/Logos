@@ -224,21 +224,21 @@
   ;; A root with a live component link that the caller may read must export
   ;; both files and re-import without dangling references.
   (with-org-projects
-   (fn []
-     (let [owner   (th/create-profile* 10 {:email "ok-owner@example.com" :is-active true})
-           team-id (:default-team-id owner)
-           org-id  (create-org! owner "ok org")
-           proj    (create-org-project! owner org-id team-id "ok proj")
-           root    (build-file-in-project! 11 {:profile-id (:id owner) :project-id proj})
-           lib     (build-file-in-project! 12 {:profile-id (:id owner) :project-id proj})]
-       (th/link-file-to-library* {:file-id (:id root) :library-id (:id lib)})
-       (inject-component-ref! (:id root) (:id lib))
-       (let [{:keys [error path]}
-             (try-export! (export-cfg [(:id root)] {:access? true :profile-id (:id owner)}))]
-         (t/is (nil? error))
-         (let [paths (zip-entry-paths path)]
-           (t/is (file-entry? paths (:id root)))
-           (t/is (file-entry? paths (:id lib)))))))))
+    (fn []
+      (let [owner   (th/create-profile* 10 {:email "ok-owner@example.com" :is-active true})
+            team-id (:default-team-id owner)
+            org-id  (create-org! owner "ok org")
+            proj    (create-org-project! owner org-id team-id "ok proj")
+            root    (build-file-in-project! 11 {:profile-id (:id owner) :project-id proj})
+            lib     (build-file-in-project! 12 {:profile-id (:id owner) :project-id proj})]
+        (th/link-file-to-library* {:file-id (:id root) :library-id (:id lib)})
+        (inject-component-ref! (:id root) (:id lib))
+        (let [{:keys [error path]}
+              (try-export! (export-cfg [(:id root)] {:access? true :profile-id (:id owner)}))]
+          (t/is (nil? error))
+          (let [paths (zip-entry-paths path)]
+            (t/is (file-entry? paths (:id root)))
+            (t/is (file-entry? paths (:id lib)))))))))
 
 ;; --- atomic denial path
 
@@ -246,91 +246,91 @@
   ;; Root links a library from another Organization Project the caller cannot
   ;; read. Contract A refuses the entire export; no reduced archive is made.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)]
-       (t/is (nil? (perms/get-file-read-permissions
-                    (assoc th/*system* ::db/pool th/*pool*)
-                    (:id attacker)
-                    victim-lib-id))
-             "attacker must not read the victim library")
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)]
+        (t/is (nil? (perms/get-file-read-permissions
+                     (assoc th/*system* ::db/pool th/*pool*)
+                     (:id attacker)
+                     victim-lib-id))
+              "attacker must not read the victim library")
 
-       (let [err (export-error
-                  (export-cfg [attacker-root-id]
-                              {:access? true :profile-id (:id attacker)}))]
-         (t/is (= :not-found (th/ex-type err))))))))
+        (let [err (export-error
+                   (export-cfg [attacker-root-id]
+                               {:access? true :profile-id (:id attacker)}))]
+          (t/is (= :not-found (th/ex-type err))))))))
 
 (t/deftest denial-does-not-leak-library-existence
   ;; The denial error mirrors a native permission miss and carries no id, so
   ;; a denial says nothing about whether a linked library exists.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
-           err (export-error
-                (export-cfg [attacker-root-id]
-                            {:access? true :profile-id (:id attacker)}))
-           data (ex-data err)]
-       (t/is (= :not-found (:type data)))
-       (t/is (= :object-not-found (:code data)))
-       (t/is (not (str/includes? (str (vals data)) (str victim-lib-id)))
-             "the error payload must not contain the library id")
-       (t/is (not (str/includes? (str (:hint data)) (str victim-lib-id))))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
+            err (export-error
+                 (export-cfg [attacker-root-id]
+                             {:access? true :profile-id (:id attacker)}))
+            data (ex-data err)]
+        (t/is (= :not-found (:type data)))
+        (t/is (= :object-not-found (:code data)))
+        (t/is (not (str/includes? (str (vals data)) (str victim-lib-id)))
+              "the error payload must not contain the library id")
+        (t/is (not (str/includes? (str (:hint data)) (str victim-lib-id))))))))
 
 (t/deftest transitive-unreadable-library-denies-export
   ;; A -> B (readable) -> C (unreadable) in another project. The transitive
   ;; closure includes C, so the export is denied.
   (with-org-projects
-   (fn []
-     (let [owner   (th/create-profile* 30 {:email "chain-owner@example.com" :is-active true})
-           attacker (th/create-profile* 31 {:email "chain-attacker@example.com" :is-active true})
+    (fn []
+      (let [owner   (th/create-profile* 30 {:email "chain-owner@example.com" :is-active true})
+            attacker (th/create-profile* 31 {:email "chain-attacker@example.com" :is-active true})
 
-           oteam (:default-team-id owner)
-           oorg  (create-org! owner "chain owner org")
-           oproj (create-org-project! owner oorg oteam "chain owner proj")
-           c-lib (build-file-in-project! 32 {:profile-id (:id owner) :project-id oproj})
+            oteam (:default-team-id owner)
+            oorg  (create-org! owner "chain owner org")
+            oproj (create-org-project! owner oorg oteam "chain owner proj")
+            c-lib (build-file-in-project! 32 {:profile-id (:id owner) :project-id oproj})
 
-           ateam (:default-team-id attacker)
-           aorg  (create-org! attacker "chain attacker org")
-           aproj (create-org-project! attacker aorg ateam "chain attacker proj")
-           b-lib (build-file-in-project! 33 {:profile-id (:id attacker) :project-id aproj})
-           a-root (build-file-in-project! 34 {:profile-id (:id attacker) :project-id aproj})]
+            ateam (:default-team-id attacker)
+            aorg  (create-org! attacker "chain attacker org")
+            aproj (create-org-project! attacker aorg ateam "chain attacker proj")
+            b-lib (build-file-in-project! 33 {:profile-id (:id attacker) :project-id aproj})
+            a-root (build-file-in-project! 34 {:profile-id (:id attacker) :project-id aproj})]
 
-       ;; attacker can read B (same project) but not C (owner's project).
-       (th/link-file-to-library* {:file-id (:id a-root) :library-id (:id b-lib)})
-       (th/link-file-to-library* {:file-id (:id b-lib) :library-id (:id c-lib)})
+        ;; attacker can read B (same project) but not C (owner's project).
+        (th/link-file-to-library* {:file-id (:id a-root) :library-id (:id b-lib)})
+        (th/link-file-to-library* {:file-id (:id b-lib) :library-id (:id c-lib)})
 
-       (t/is (nil? (perms/get-file-read-permissions
-                    (assoc th/*system* ::db/pool th/*pool*)
-                    (:id attacker)
-                    (:id c-lib))))
+        (t/is (nil? (perms/get-file-read-permissions
+                     (assoc th/*system* ::db/pool th/*pool*)
+                     (:id attacker)
+                     (:id c-lib))))
 
-       (let [err (export-error
-                  (export-cfg [(:id a-root)]
-                              {:access? true :profile-id (:id attacker)}))]
-         (t/is (= :not-found (th/ex-type err))))))))
+        (let [err (export-error
+                   (export-cfg [(:id a-root)]
+                               {:access? true :profile-id (:id attacker)}))]
+          (t/is (= :not-found (th/ex-type err))))))))
 
 (t/deftest cross-project-org-link-denied
   ;; A regular linked library in another Organization Project is a real
   ;; cross-project edge; the deny path must trip even when both projects
   ;; belong to the same Organization owner but the caller lacks a grant.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
-           _ (t/is (uuid? (-> (bfc/get-file th/*system* victim-lib-id) :id)))
-           err (export-error
-                (export-cfg [attacker-root-id]
-                            {:access? true :profile-id (:id attacker)}))]
-       (t/is (= :object-not-found (th/ex-code err)))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
+            _ (t/is (uuid? (-> (bfc/get-file th/*system* victim-lib-id) :id)))
+            err (export-error
+                 (export-cfg [attacker-root-id]
+                             {:access? true :profile-id (:id attacker)}))]
+        (t/is (= :object-not-found (th/ex-code err)))))))
 
 (t/deftest cross-org-isolation-denied
   ;; A grant to the root in one Organization must never disclose a library
   ;; in an unrelated Organization. Covered by the atomic denial.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (make-attacker-and-victim)
-           err (export-error
-                (export-cfg [attacker-root-id]
-                            {:access? true :profile-id (:id attacker)}))]
-       (t/is (= :not-found (th/ex-type err)))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (make-attacker-and-victim)
+            err (export-error
+                 (export-cfg [attacker-root-id]
+                             {:access? true :profile-id (:id attacker)}))]
+        (t/is (= :not-found (th/ex-type err)))))))
 
 (t/deftest revocation-before-export-denies
   ;; The caller could read the library when the link was made, then lost the
@@ -338,36 +338,36 @@
   ;; lives in an Organization Project, so read access comes from an explicit
   ;; project grant (`project_profile_rel`), not a file role.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim victim-lib-id]}
-           (make-attacker-and-victim)
-           vproj (:project-id (bfc/get-file th/*system* victim-lib-id))]
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim victim-lib-id]}
+            (make-attacker-and-victim)
+            vproj (:project-id (bfc/get-file th/*system* victim-lib-id))]
 
-       ;; Give the attacker an explicit project grant so the export works.
-       (th/create-project-role* {:project-id vproj
-                                 :profile-id (:id attacker)
-                                 :role :viewer})
-       (t/is (some? (perms/get-file-read-permissions
+        ;; Give the attacker an explicit project grant so the export works.
+        (th/create-project-role* {:project-id vproj
+                                  :profile-id (:id attacker)
+                                  :role :viewer})
+        (t/is (some? (perms/get-file-read-permissions
+                      (assoc th/*system* ::db/pool th/*pool*)
+                      (:id attacker)
+                      victim-lib-id)))
+
+        (t/is (nil? (:error (try-export!
+                             (export-cfg [attacker-root-id]
+                                         {:access? true :profile-id (:id attacker)})))))
+
+        ;; Revoke the grant, then export again.
+        (th/db-delete! :project-profile-rel {:project-id vproj
+                                             :profile-id (:id attacker)})
+        (t/is (nil? (perms/get-file-read-permissions
                      (assoc th/*system* ::db/pool th/*pool*)
                      (:id attacker)
                      victim-lib-id)))
 
-       (t/is (nil? (:error (try-export!
-                            (export-cfg [attacker-root-id]
-                                        {:access? true :profile-id (:id attacker)})))))
-
-       ;; Revoke the grant, then export again.
-       (th/db-delete! :project-profile-rel {:project-id vproj
-                                            :profile-id (:id attacker)})
-       (t/is (nil? (perms/get-file-read-permissions
-                    (assoc th/*system* ::db/pool th/*pool*)
-                    (:id attacker)
-                    victim-lib-id)))
-
-       (let [err (export-error
-                  (export-cfg [attacker-root-id]
-                              {:access? true :profile-id (:id attacker)}))]
-         (t/is (= :not-found (th/ex-type err))))))))
+        (let [err (export-error
+                   (export-cfg [attacker-root-id]
+                               {:access? true :profile-id (:id attacker)}))]
+          (t/is (= :not-found (th/ex-type err))))))))
 
 (t/deftest stale-or-deleted-reference-does-not-block
   ;; The link row is removed, leaving the shape's `component-file` pointing
@@ -375,40 +375,40 @@
   ;; nothing to authorize or include, so the export must still succeed and
   ;; must not carry the unlinked file.
   (with-org-projects
-   (fn []
-     (let [owner   (th/create-profile* 40 {:email "stale-owner@example.com" :is-active true})
-           team-id (:default-team-id owner)
-           org-id  (create-org! owner "stale org")
-           proj    (create-org-project! owner org-id team-id "stale proj")
-           root    (build-file-in-project! 41 {:profile-id (:id owner) :project-id proj})
-           orphan  (build-file-in-project! 42 {:profile-id (:id owner) :project-id proj})]
-       (th/link-file-to-library* {:file-id (:id root) :library-id (:id orphan)})
-       (inject-component-ref! (:id root) (:id orphan))
-       ;; Unlink: the relation disappears but the shape keeps its reference.
-       (th/db-delete! :file-library-rel {:file-id (:id root)
-                                         :library-file-id (:id orphan)})
-       (let [{:keys [error path]}
-             (try-export! (export-cfg [(:id root)] {:access? true :profile-id (:id owner)}))]
-         (t/is (nil? error))
-         (let [paths (zip-entry-paths path)]
-           (t/is (file-entry? paths (:id root)))
-           (t/is (not (file-entry? paths (:id orphan)))
-                 "an unlinked library is not in the closure and is not exported")))))))
+    (fn []
+      (let [owner   (th/create-profile* 40 {:email "stale-owner@example.com" :is-active true})
+            team-id (:default-team-id owner)
+            org-id  (create-org! owner "stale org")
+            proj    (create-org-project! owner org-id team-id "stale proj")
+            root    (build-file-in-project! 41 {:profile-id (:id owner) :project-id proj})
+            orphan  (build-file-in-project! 42 {:profile-id (:id owner) :project-id proj})]
+        (th/link-file-to-library* {:file-id (:id root) :library-id (:id orphan)})
+        (inject-component-ref! (:id root) (:id orphan))
+        ;; Unlink: the relation disappears but the shape keeps its reference.
+        (th/db-delete! :file-library-rel {:file-id (:id root)
+                                          :library-file-id (:id orphan)})
+        (let [{:keys [error path]}
+              (try-export! (export-cfg [(:id root)] {:access? true :profile-id (:id owner)}))]
+          (t/is (nil? error))
+          (let [paths (zip-entry-paths path)]
+            (t/is (file-entry? paths (:id root)))
+            (t/is (not (file-entry? paths (:id orphan)))
+                  "an unlinked library is not in the closure and is not exported")))))))
 
 (t/deftest repeated-and-cyclic-links-deny-once
   ;; Two roots that link the same unreadable library deny once, regardless of
   ;; repetition. A cycle in the link graph must not loop forever.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
-           second-root (build-file-in-project!
-                        24 {:profile-id (:id attacker)
-                            :project-id (:default-project-id attacker)})]
-       (th/link-file-to-library* {:file-id (:id second-root) :library-id victim-lib-id})
-       (let [err (export-error
-                  (export-cfg [attacker-root-id (:id second-root)]
-                              {:access? true :profile-id (:id attacker)}))]
-         (t/is (= :not-found (th/ex-type err))))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
+            second-root (build-file-in-project!
+                         24 {:profile-id (:id attacker)
+                             :project-id (:default-project-id attacker)})]
+        (th/link-file-to-library* {:file-id (:id second-root) :library-id victim-lib-id})
+        (let [err (export-error
+                   (export-cfg [attacker-root-id (:id second-root)]
+                               {:access? true :profile-id (:id attacker)}))]
+          (t/is (= :not-found (th/ex-type err))))))))
 
 ;; --- fail-closed / trusted policy
 
@@ -416,58 +416,58 @@
   ;; A user-reachable export with no predicate and no trust marker must fail
   ;; closed, not export every library.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (make-attacker-and-victim)
-           err (export-error (export-cfg [attacker-root-id] {}))]
-       (t/is (= :validation (th/ex-type err)))
-       (t/is (= :unauthorized-export (th/ex-code err)))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (make-attacker-and-victim)
+            err (export-error (export-cfg [attacker-root-id] {}))]
+        (t/is (= :validation (th/ex-type err)))
+        (t/is (= :unauthorized-export (th/ex-code err)))))))
 
 (t/deftest trusted-internal-export-is-allowed
   ;; The debug/admin path is an explicit trusted internal caller and exports
   ;; the full set without a predicate.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
-           {:keys [error path]} (try-export!
-                                 (export-cfg [attacker-root-id] {:trusted? true}))]
-       (t/is (nil? error))
-       (let [paths (zip-entry-paths path)]
-         (t/is (file-entry? paths attacker-root-id))
-         (t/is (file-entry? paths victim-lib-id)))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id victim-lib-id]} (make-attacker-and-victim)
+            {:keys [error path]} (try-export!
+                                  (export-cfg [attacker-root-id] {:trusted? true}))]
+        (t/is (nil? error))
+        (let [paths (zip-entry-paths path)]
+          (t/is (file-entry? paths attacker-root-id))
+          (t/is (file-entry? paths victim-lib-id)))))))
 
 (t/deftest export-without-include-libraries-needs-no-predicate
   ;; `:detach-libraries` (the default) detaches external references and does
   ;; not read whole libraries, so it stays reachable without a predicate.
   (with-org-projects
-   (fn []
-     (let [{:keys [attacker attacker-root-id]} (make-attacker-and-victim)
-           cfg (-> th/*system*
-                   (assoc ::bfc/ids #{attacker-root-id})
-                   (assoc ::bfc/export-type :detach-libraries))
-           {:keys [error path]} (try-export! cfg)]
-       (t/is (nil? error))
-       (t/is (file-entry? (zip-entry-paths path) attacker-root-id))))))
+    (fn []
+      (let [{:keys [attacker attacker-root-id]} (make-attacker-and-victim)
+            cfg (-> th/*system*
+                    (assoc ::bfc/ids #{attacker-root-id})
+                    (assoc ::bfc/export-type :detach-libraries))
+            {:keys [error path]} (try-export! cfg)]
+        (t/is (nil? error))
+        (t/is (file-entry? (zip-entry-paths path) attacker-root-id))))))
 
 (t/deftest native-export-type-unchanged
   ;; The `:merge-libraries` and `:link-later` export types do not read whole
   ;; linked libraries through `get-libraries` for inclusion, so they keep
   ;; working without a predicate (native behavior for a caller with no link).
   (with-org-projects
-   (fn []
-     (doseq [[idx export-type] (map-indexed vector [:merge-libraries :link-later])]
-       (let [profile-n (+ 50 idx)
-             file-n    (+ 51 idx)
-             owner   (th/create-profile* profile-n
-                                         {:email (str "native-" (name export-type) "@example.com")
-                                          :is-active true})
-             proj    (:default-project-id owner)
-             root    (build-file-in-project! file-n {:profile-id (:id owner) :project-id proj})
-             cfg     (-> th/*system*
-                         (assoc ::bfc/ids #{(:id root)})
-                         (assoc ::bfc/export-type export-type))
-             {:keys [error path]} (try-export! cfg)]
-         (t/is (nil? error) (str "export-type " export-type " must keep working"))
-         (t/is (file-entry? (zip-entry-paths path) (:id root))))))))
+    (fn []
+      (doseq [[idx export-type] (map-indexed vector [:merge-libraries :link-later])]
+        (let [profile-n (+ 50 idx)
+              file-n    (+ 51 idx)
+              owner   (th/create-profile* profile-n
+                                          {:email (str "native-" (name export-type) "@example.com")
+                                           :is-active true})
+              proj    (:default-project-id owner)
+              root    (build-file-in-project! file-n {:profile-id (:id owner) :project-id proj})
+              cfg     (-> th/*system*
+                          (assoc ::bfc/ids #{(:id root)})
+                          (assoc ::bfc/export-type export-type))
+              {:keys [error path]} (try-export! cfg)]
+          (t/is (nil? error) (str "export-type " export-type " must keep working"))
+          (t/is (file-entry? (zip-entry-paths path) (:id root))))))))
 
 ;; --- archive integrity under the contract
 
@@ -476,20 +476,20 @@
   ;; every file the shapes reference is present. Prove consistency by
   ;; checking every referenced library id in the output is a real entry.
   (with-org-projects
-   (fn []
-     (let [owner   (th/create-profile* 60 {:email "complete-owner@example.com" :is-active true})
-           team-id (:default-team-id owner)
-           org-id  (create-org! owner "complete org")
-           proj    (create-org-project! owner org-id team-id "complete proj")
-           root    (build-file-in-project! 61 {:profile-id (:id owner) :project-id proj})
-           lib     (build-file-in-project! 62 {:profile-id (:id owner) :project-id proj})]
-       (th/link-file-to-library* {:file-id (:id root) :library-id (:id lib)})
-       (inject-component-ref! (:id root) (:id lib))
-       (let [{:keys [error path]}
-             (try-export! (export-cfg [(:id root)] {:access? true :profile-id (:id owner)}))
-             _ (t/is (nil? error))
-             paths (zip-entry-paths path)]
-         ;; The library referenced by the shape is present, not dropped.
-         (t/is (file-entry? paths (:id lib)))
-         (t/is (archive-mentions? path (str (:id lib)))
-               "the serialized root keeps its component reference and the library is in the archive"))))))
+    (fn []
+      (let [owner   (th/create-profile* 60 {:email "complete-owner@example.com" :is-active true})
+            team-id (:default-team-id owner)
+            org-id  (create-org! owner "complete org")
+            proj    (create-org-project! owner org-id team-id "complete proj")
+            root    (build-file-in-project! 61 {:profile-id (:id owner) :project-id proj})
+            lib     (build-file-in-project! 62 {:profile-id (:id owner) :project-id proj})]
+        (th/link-file-to-library* {:file-id (:id root) :library-id (:id lib)})
+        (inject-component-ref! (:id root) (:id lib))
+        (let [{:keys [error path]}
+              (try-export! (export-cfg [(:id root)] {:access? true :profile-id (:id owner)}))
+              _ (t/is (nil? error))
+              paths (zip-entry-paths path)]
+          ;; The library referenced by the shape is present, not dropped.
+          (t/is (file-entry? paths (:id lib)))
+          (t/is (archive-mentions? path (str (:id lib)))
+                "the serialized root keeps its component reference and the library is in the archive"))))))

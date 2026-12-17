@@ -29,13 +29,13 @@
    [ring.core.protocols :as rcp]
    [yetti.response :as yres])
   (:import
+   io.prometheus.client.Counter
+   io.prometheus.client.Counter$Child
    java.io.ByteArrayInputStream
    java.io.ByteArrayOutputStream
    java.io.FilterInputStream
    java.io.IOException
-   java.io.OutputStream
-   io.prometheus.client.Counter
-   io.prometheus.client.Counter$Child))
+   java.io.OutputStream))
 
 (t/use-fixtures :once th/state-init)
 (t/use-fixtures :each (th/serial
@@ -821,15 +821,15 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object  (create-storage-object! storage "file-thumbnail" "thumb data")
         _       (db/exec! th/*pool*
-                         ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                          ["INSERT INTO file_thumbnail (file_id, revn, media_id)
                             VALUES (?, 1, ?)
                             ON CONFLICT (file_id, revn) DO UPDATE SET
                               media_id = EXCLUDED.media_id,
                               deleted_at = NULL"
-                          (:id file) (:id object)])
+                           (:id file) (:id object)])
         slink   (:result (th/command! {::th/type :create-share-link
                                        ::rpc/profile-id (:id owner)
                                        :file-id (:id file)
@@ -851,17 +851,17 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file-a  (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         file-b  (th/create-file* 2 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-b (create-storage-object! storage "file-thumbnail" "thumb B")
         _       (db/exec! th/*pool*
-                         ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                          ["INSERT INTO file_thumbnail (file_id, revn, media_id)
                             VALUES (?, 1, ?)
                             ON CONFLICT (file_id, revn) DO UPDATE SET
                               media_id = EXCLUDED.media_id,
                               deleted_at = NULL"
-                          (:id file-b) (:id object-b)])
+                           (:id file-b) (:id object-b)])
         slink   (:result (th/command! {::th/type :create-share-link
                                        ::rpc/profile-id (:id owner)
                                        :file-id (:id file-a)
@@ -886,7 +886,7 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-id (uuid/next)]
     (db/insert! th/*pool* :storage-object
                 {:id object-id
@@ -918,7 +918,7 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-id (uuid/next)]
     (db/insert! th/*pool* :storage-object
                 {:id object-id
@@ -954,7 +954,7 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object  (sto/put-object! storage {::sto/content (sto/content "png bytes")
                                           :bucket "file-thumbnail"
                                           :content-type "image/png"})]
@@ -983,7 +983,7 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-id (uuid/next)]
     (db/insert! th/*pool* :storage-object
                 {:id object-id
@@ -1012,7 +1012,7 @@
         data    (.getBytes "thumbnail bytes" "UTF-8")
         closed? (atom false)
         input   (proxy [FilterInputStream]
-                     [(ByteArrayInputStream. data)]
+                       [(ByteArrayInputStream. data)]
                   (close []
                     (reset! closed? true)
                     (proxy-super close)))
@@ -1031,7 +1031,7 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-id (uuid/next)
         data    (.getBytes "synthetic thumbnail bytes" "UTF-8")
         output  (ByteArrayOutputStream.)]
@@ -1083,7 +1083,7 @@
                                     :team-id (:default-team-id owner)
                                     :name (str "Asset QA Project " (uuid/next))}))
             file         (th/create-file* 1 {:profile-id (:id owner)
-                                            :project-id (:id project)})
+                                             :project-id (:id project)})
             object-id    (uuid/next)]
         (db/insert! th/*pool* :storage-object
                     {:id object-id
@@ -1134,7 +1134,7 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-id (uuid/next)
         output  (ByteArrayOutputStream.)]
     (db/insert! th/*pool* :storage-object
@@ -1176,11 +1176,11 @@
         project (th/create-project* 1 {:profile-id (:id owner)
                                        :team-id (:id team)})
         file    (th/create-file* 1 {:profile-id (:id owner)
-                                   :project-id (:id project)})
+                                    :project-id (:id project)})
         object-id (uuid/next)
         closed? (atom false)
         input   (proxy [FilterInputStream]
-                     [(ByteArrayInputStream. (.getBytes "thumbnail" "UTF-8"))]
+                       [(ByteArrayInputStream. (.getBytes "thumbnail" "UTF-8"))]
                   (close []
                     (reset! closed? true)
                     (proxy-super close)))

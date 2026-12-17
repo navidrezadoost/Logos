@@ -698,9 +698,9 @@
       (db/exec-one! holder ["SELECT id FROM project WHERE id = ? FOR NO KEY UPDATE"
                             (:id project)])
       (let [rename-fut (future (try (th/command! {::th/type :rename-file
-                                                   ::rpc/profile-id (:id owner)
-                                                   :id (:id file)
-                                                   :name "renamed"})
+                                                  ::rpc/profile-id (:id owner)
+                                                  :id (:id file)
+                                                  :name "renamed"})
                                     (catch Throwable e e)))
             blocked    (wait-for-blocked (conn-pid holder))]
         (t/is (some? blocked)
@@ -728,8 +728,8 @@
       (db/exec-one! holder ["SELECT id FROM project WHERE id = ? FOR NO KEY UPDATE"
                             (:id project)])
       (let [del-fut (future (try (th/command! {::th/type :delete-file
-                                                ::rpc/profile-id (:id owner)
-                                                :id (:id file)})
+                                               ::rpc/profile-id (:id owner)
+                                               :id (:id file)})
                                  (catch Throwable e e)))
             blocked (wait-for-blocked (conn-pid holder))]
         (t/is (some? blocked)

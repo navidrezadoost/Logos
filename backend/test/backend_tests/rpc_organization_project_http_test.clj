@@ -47,7 +47,6 @@
   (:import
    java.io.ByteArrayOutputStream
    java.io.StringWriter
-   java.net.URI
    java.net.http.HttpClient
    java.net.http.HttpRequest
    java.net.http.HttpRequest$BodyPublishers
@@ -56,6 +55,7 @@
    java.net.http.WebSocket
    java.net.http.WebSocket$Builder
    java.net.http.WebSocket$Listener
+   java.net.URI
    java.sql.DriverManager
    java.util.concurrent.TimeUnit))
 
@@ -908,10 +908,10 @@
                                        (str "/assets/by-id/" (:id s-media))
                                        :cookie s-cookie))))
       (t/is (= 204 (:status (get-asset
-                            client
-                            (str "/assets/by-file-thumbnail/"
-                                 (:id s-file) "/" (:id s-thumbnail))
-                            :cookie s-cookie)))))))
+                             client
+                             (str "/assets/by-file-thumbnail/"
+                                  (:id s-file) "/" (:id s-thumbnail))
+                             :cookie s-cookie)))))))
 
 (t/deftest organization-thumbnail-http-authorization-is-file-scoped
   (let [client    (http-client)
