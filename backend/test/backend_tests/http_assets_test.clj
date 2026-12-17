@@ -26,8 +26,11 @@
    [datoteka.fs :as fs]
    [integrant.core :as ig]
    [mockery.core :refer [with-mocks]]
-   [yetti.response :as-alias yres])
+   [yetti.response :as yres])
   (:import
+   java.io.ByteArrayInputStream
+   java.io.ByteArrayOutputStream
+   java.io.FilterInputStream
    io.prometheus.client.Counter
    io.prometheus.client.Counter$Child))
 
@@ -352,7 +355,6 @@
     (doseq [bucket ["profile"
                     "tempfile"
                     "file-data"
-                    "file-thumbnail"
                     "file-change"]]
       (t/testing (str "bucket: " bucket)
         (let [object   (create-storage-object! storage bucket "some data")
@@ -868,6 +870,154 @@
                  :query-params {:share-id (str (:id slink))}}
         response (assets/file-thumbnail-by-file-handler cfg request)]
     (t/is (= 404 (::yres/status response)))))
+
+(t/deftest objects-handler-denies-unscoped-protected-file-thumbnail
+  ;; A storage id alone cannot authorize a protected File thumbnail. The
+  ;; File-scoped route is required when link previews are disabled.
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        stranger (th/create-profile* 2)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-id (uuid/next)]
+    (db/insert! th/*pool* :storage-object
+                {:id object-id
+                 :size 9
+                 :backend "s3"
+                 :metadata (db/tjson {:bucket "file-thumbnail"
+                                      :content-type "image/png"})
+                 :status "valid"})
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) object-id])
+    (with-redefs [cf/flags (disj cf/flags :link-preview)]
+      (with-mocks [_mock {:target 'app.storage/get-object-url
+                          :throw (ex-info "unscoped URL must not be signed" {})}]
+        (let [response (assets/objects-handler
+                        cfg
+                        {:path-params {:id (str object-id)}
+                         ::session/profile-id (:id stranger)})]
+          (t/is (= 404 (::yres/status response))))))))
+
+(t/deftest file-thumbnail-by-file-handler-streams-s3-without-a-url
+  ;; A protected S3 thumbnail must not return a reusable storage URL.
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-id (uuid/next)]
+    (db/insert! th/*pool* :storage-object
+                {:id object-id
+                 :size 9
+                 :backend "s3"
+                 :metadata (db/tjson {:bucket "file-thumbnail"
+                                      :content-type "image/png"})
+                 :status "valid"})
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) object-id])
+    (with-mocks [_mock {:target 'app.storage/get-object-url
+                        :throw (ex-info "S3 URLs must not be returned" {})}]
+      (let [response (assets/file-thumbnail-by-file-handler
+                      cfg
+                      {:path-params {:file-id (str (:id file))
+                                     :thumbnail-id (str object-id)}
+                       ::session/profile-id (:id owner)})]
+        (t/is (= 200 (::yres/status response)))
+        (t/is (= "private, no-store"
+                 (get (::yres/headers response) "cache-control")))
+        (t/is (= "image/png" (get (::yres/headers response) "content-type")))
+        (t/is (nil? (get (::yres/headers response) "location")))
+        (t/is (yres/stream-body? (::yres/body response)))))))
+
+(t/deftest file-thumbnail-by-file-handler-preserves-filesystem-delivery
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object  (sto/put-object! storage {::sto/content (sto/content "png bytes")
+                                          :bucket "file-thumbnail"
+                                          :content-type "image/png"})]
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) (:id object)])
+    (let [response (assets/file-thumbnail-by-file-handler
+                    cfg
+                    {:path-params {:file-id (str (:id file))
+                                   :thumbnail-id (str (:id object))}
+                     ::session/profile-id (:id owner)})]
+      (t/is (= 204 (::yres/status response)))
+      (t/is (= "private, no-store"
+               (get (::yres/headers response) "cache-control")))
+      (t/is (some? (get (::yres/headers response) "x-accel-redirect")))
+      (t/is (nil? (get (::yres/headers response) "location"))))))
+
+(t/deftest file-thumbnail-by-file-handler-denies-before-storage-read
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        stranger (th/create-profile* 2)
+        team    (th/create-team* 1 {:profile-id (:id owner)})
+        project (th/create-project* 1 {:profile-id (:id owner)
+                                       :team-id (:id team)})
+        file    (th/create-file* 1 {:profile-id (:id owner)
+                                   :project-id (:id project)})
+        object-id (uuid/next)]
+    (db/insert! th/*pool* :storage-object
+                {:id object-id
+                 :size 9
+                 :backend "s3"
+                 :metadata (db/tjson {:bucket "file-thumbnail"
+                                      :content-type "image/png"})
+                 :status "valid"})
+    (db/exec! th/*pool*
+              ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                 VALUES (?, 1, ?)"
+               (:id file) object-id])
+    (with-redefs [sto/get-object-data (fn [_ _]
+                                        (throw (ex-info "denied request read bytes" {})))]
+      (let [response (assets/file-thumbnail-by-file-handler
+                      cfg
+                      {:path-params {:file-id (str (:id file))
+                                     :thumbnail-id (str object-id)}
+                       ::session/profile-id (:id stranger)})]
+        (t/is (= 404 (::yres/status response)))))))
+
+(t/deftest file-thumbnail-stream-closes-storage-input
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        object  {:id (uuid/next)}
+        data    (.getBytes "thumbnail bytes" "UTF-8")
+        closed? (atom false)
+        input   (proxy [FilterInputStream]
+                     [(ByteArrayInputStream. data)]
+                  (close []
+                    (reset! closed? true)
+                    (proxy-super close)))
+        output  (ByteArrayOutputStream.)]
+    (with-redefs [sto/get-object-data (fn [_ _] input)]
+      (#'assets/copy-object-to-output! storage object output))
+    (t/is (= "thumbnail bytes" (.toString output "UTF-8")))
+    (t/is @closed?)))
 
 (t/deftest objects-handler-expired-object
   ;; Expired objects should return 404 (get-object filters them out).

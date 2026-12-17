@@ -19,7 +19,10 @@
    [app.rpc.permissions :as perms]
    [app.storage :as sto]
    [integrant.core :as ig]
-   [yetti.response :as-alias yres]))
+   [yetti.response :as yres])
+  (:import
+   java.io.InputStream
+   java.io.OutputStream))
 
 (def ^:private default-cache-max-age
   (ct/duration {:hours 24}))
@@ -269,6 +272,29 @@
       (emit-asset! cfg route obj 500)
       (throw cause))))
 
+(defn- copy-object-to-output!
+  [storage obj ^OutputStream output]
+  (with-open [^InputStream input (sto/get-object-data storage obj)]
+    (.transferTo input output)))
+
+(defn- serve-object-streamed
+  [{:keys [::sto/storage] :as cfg} route obj]
+  (let [mdata   (meta obj)
+        headers (cond-> {"cache-control" "private, no-store"
+                         "content-length" (str (:size obj))}
+                  (:content-type mdata)
+                  (assoc "content-type" (:content-type mdata)))]
+    {::yres/status 200
+     ::yres/headers headers
+     ::yres/body (yres/stream-body
+                  (fn [_ output]
+                    (try
+                      (copy-object-to-output! storage obj output)
+                      (emit-asset! cfg route obj 200)
+                      (catch Throwable cause
+                        (emit-asset! cfg route obj 500)
+                        (throw cause)))))}))
+
 (defn objects-handler
   "Handler that serves storage objects by id.
    For non-public buckets (e.g. profile), requires authentication
@@ -296,6 +322,15 @@
            (not (tempfile-owner-match? obj request)))
       (do
         (emit-asset! cfg "by-id" obj 401)
+        {::yres/status 404})
+
+      ;; File thumbnails need a File id so permission checks can bind the
+      ;; request to one active association. Under link-preview they are
+      ;; intentionally public; otherwise require the File-scoped route.
+      (and (= "file-thumbnail" (-> obj meta :bucket))
+           (not (public-bucket? "file-thumbnail")))
+      (do
+        (emit-asset! cfg "by-id" obj 403)
         {::yres/status 404})
 
       (not (scoped-object-readable? pool (request-profile-id request) obj))
@@ -387,7 +422,10 @@
       (do
         (emit-asset! cfg route obj 404)
         {::yres/status 404})
-      (let [response (serve-object-measured cfg route obj)]
+      (let [stream?  (contains? #{:s3 :assets-s3} (:backend obj))
+            response (if stream?
+                       (serve-object-streamed cfg route obj)
+                       (serve-object-measured cfg route obj))]
         ;; A response authorized for one File must not be replayed from a
         ;; shared browser or proxy cache under another session.
         (assoc-in response [::yres/headers "cache-control"] "private, no-store")))))
