@@ -980,6 +980,82 @@
       (revoke-project! project-id (:id grantee))
       (t/is (= 404 (:status (get-asset client path-a :cookie (:cookie grantee))))))))
 
+(t/deftest page-restricted-share-cannot-fetch-file-thumbnail-over-http
+  (let [client    (http-client)
+        owner     (signup! client 44 "a-thumbnail-share-owner@example.com")
+        unrelated (signup! client 45 "a-thumbnail-share-other@example.com")
+        project   (rpc client (:cookie owner) "create-project"
+                       {:team-id (:default-team-id owner)
+                        :name "Thumbnail Share Scope"})
+        file      (rpc client (:cookie owner) "create-file"
+                       {:project-id (get-in project [:data :id])
+                        :name "Page Restricted Thumbnail"})
+        file-id   (get-in file [:data :id])
+        file-b    (rpc client (:cookie owner) "create-file"
+                       {:project-id (get-in project [:data :id])
+                        :name "Other Share File"})
+        file-b-id (get-in file-b [:data :id])
+        file-b-data (:data (rpc client (:cookie owner) "get-file" {:id file-b-id}))
+        file-b-page (-> file-b-data :data :pages first)
+        file-data (:data (rpc client (:cookie owner) "get-file" {:id file-id}))
+        public-page (-> file-data :data :pages first)
+        secret-page (uuid/next)
+        update     (update-file-request
+                    client (:cookie owner) file-id
+                    [{:type :add-page
+                      :id secret-page
+                      :name "Restricted contract page"}])
+        thumbnail (put-object! "file-thumbnail"
+                               "identifiable restricted-page thumbnail bytes")
+        _         (link-file-thumbnail! (->uuid file-id) (:id thumbnail))
+        share     (rpc client (:cookie owner) "create-share-link"
+                       {:file-id file-id
+                        :who-comment "none"
+                        :who-inspect "all"
+                        :pages [public-page]})
+        share-id  (get-in share [:data :id])
+        share-b   (rpc client (:cookie owner) "create-share-link"
+                       {:file-id file-b-id
+                        :who-comment "none"
+                        :who-inspect "all"
+                        :pages [file-b-page]})
+        share-b-id (get-in share-b [:data :id])
+        view      (rpc client nil "get-view-only-bundle"
+                       {:file-id file-id :share-id share-id})
+        url       (str "/assets/by-file-thumbnail/" file-id "/" (:id thumbnail))]
+    (t/is (= 200 (:status update)) (pr-str (:data update)))
+    (t/is (= 200 (:status share)) (pr-str (:data share)))
+    (t/is (= 200 (:status share-b)) (pr-str (:data share-b)))
+    (t/is (= 200 (:status view)) (pr-str (:data view)))
+    (t/is (= [public-page] (get-in view [:data :file :data :pages])))
+    (t/is (not (some #{(str secret-page)}
+                     (get-in view [:data :file :data :pages]))))
+
+    ;; Authenticated dashboard access remains valid and is non-cacheable.
+    (let [response (get-asset client url :cookie (:cookie owner))]
+      (t/is (= 204 (:status response)))
+      (t/is (= "private, no-store"
+               (get-in response [:headers "cache-control"]))))
+
+    ;; The share is valid but page-limited, and the thumbnail row has no
+    ;; page binding. Fail closed instead of exposing a whole-file image.
+    (t/is (= 404 (:status (get-asset client
+                                     (str url "?share-id=" share-id)))))
+    (t/is (= 404 (:status (get-asset client
+                                     (str url "?share-id=" (uuid/next))))))
+    (t/is (= 404 (:status (get-asset client
+                                     (str url "?share-id=" share-b-id)))))
+    (t/is (= 404 (:status (get-asset client url
+                                     :cookie (:cookie unrelated)))))
+    (t/is (contains? #{200 204}
+                     (:status (rpc client (:cookie owner) "delete-share-link"
+                                   {:id share-id}))))
+    (t/is (contains? #{200 204}
+                     (:status (rpc client (:cookie owner) "delete-share-link"
+                                   {:id share-b-id}))))
+    (t/is (= 404 (:status (get-asset client
+                                     (str url "?share-id=" share-id)))))))
+
 (defn- create-font-variant!
   [team-id profile-id]
   (let [otf (put-object! "team-font-variant" "otf-bytes")

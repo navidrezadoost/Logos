@@ -370,11 +370,19 @@
                           LIMIT 1"
                         file-id storage-id]))
         obj        (when association (sto/get-object storage storage-id))
+        file-perms (when (and association obj
+                              (= "file-thumbnail" (-> obj meta :bucket)))
+                     (perms/get-file-read-permissions
+                      pool profile-id file-id share-id))
+        ;; A file thumbnail is not bound to a page. Share-link permissions
+        ;; carry an allowed page set, so they cannot safely authorize this
+        ;; whole-file image. Existing media and share routes keep their own
+        ;; page-aware contracts.
         readable?  (and association
                         obj
                         (= "file-thumbnail" (-> obj meta :bucket))
-                        (:can-read (perms/get-file-read-permissions
-                                    pool profile-id file-id share-id)))]
+                        (:can-read file-perms)
+                        (not= :share-link (:type file-perms)))]
     (if-not readable?
       (do
         (emit-asset! cfg route obj 404)
