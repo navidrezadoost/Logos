@@ -49,6 +49,10 @@
 (defn- export-binfile
   [{:keys [::sto/storage ::rpc/profile-id] :as cfg} {:keys [type file-id include-libraries embed-assets]}]
   (let [output (tmp/tempfile*)
+        ;; SSE callbacks run after the RPC request transaction closes. Do not
+        ;; retain its connection in the deferred library authorization checks.
+        auth-cfg (dissoc cfg ::db/conn)
+        authorized-file-ids (atom #{file-id})
         ;; Convert legacy boolean flags to unified export-type
         export-type (cond
                       (some? type) type
@@ -63,7 +67,10 @@
         ;; from another. A library that fails the check is dropped.
         library-access-fn
         (fn [lib-file-id]
-          (some? (perms/get-file-read-permissions cfg profile-id lib-file-id)))]
+          (let [permissions (perms/get-file-read-permissions auth-cfg profile-id lib-file-id)]
+            (when (:can-read permissions)
+              (swap! authorized-file-ids conj lib-file-id)
+              true)))]
 
     (try
       (-> cfg
@@ -72,10 +79,13 @@
           (assoc ::bfc/library-access-fn library-access-fn)
           (bf.v3/export-files! output))
 
+      ;; Bind the downloadable object to every source File included by the
+      ;; serializer. The asset route rechecks these ids at delivery time.
       (let [data   (sto/content output)
             object (sto/put-object! storage
                                     {::sto/content data
                                      ::sto/touched-at (ct/in-future {:minutes 60})
+                                     :source-file-ids (vec @authorized-file-ids)
                                      :content-type "application/zip"
                                      :bucket sto/tempfile-bucket})]
 

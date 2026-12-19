@@ -26,8 +26,9 @@
    :description "Penpot is the open-source design platform for teams that build digital products at scale."})
 
 (def ^:private sql:get-file
-  "SELECT f.name, ft.media_id
+  "SELECT f.name, ft.media_id, p.organization_id
      FROM file AS f
+     JOIN project AS p ON p.id = f.project_id
      LEFT JOIN file_thumbnail AS ft
             ON (ft.file_id = f.id AND ft.deleted_at IS NULL)
     WHERE f.id = ?
@@ -36,13 +37,15 @@
     LIMIT 1")
 
 (defn- get-file-context
-  "Return the link preview context for a file link: the file name as title
-  and, when available, the last dashboard thumbnail as image."
+  "Return public link preview metadata for a standalone file. Organization
+  Project names and thumbnails stay private to authenticated users."
   [pool file-id]
-  (when-let [{:keys [name media-id]} (db/exec-one! pool [sql:get-file file-id])]
-    (cond-> (assoc default-context :title (str name " | Penpot"))
-      (some? media-id)
-      (assoc :image (cf/get-public-uri (str "assets/by-id/" media-id))))))
+  (when-let [{:keys [name media-id organization-id]}
+             (db/exec-one! pool [sql:get-file file-id])]
+    (when (nil? organization-id)
+      (cond-> (assoc default-context :title (str name " | Penpot"))
+        (some? media-id)
+        (assoc :image (cf/get-public-uri (str "assets/by-id/" media-id)))))))
 
 (defn- get-context
   [pool params]

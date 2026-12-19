@@ -19,10 +19,12 @@
    [app.features.logos-main-protection :as main-prot]
    [app.loggers.audit :as-alias audit]
    [app.loggers.webhooks :as webhooks]
+   [app.nitrate :as nitrate]
    [app.rpc :as-alias rpc]
    [app.rpc.commands.teams :as teams]
    [app.rpc.doc :as-alias doc]
    [app.rpc.helpers :as rph]
+   [app.rpc.logos-project-roles :as logos.roles]
    [app.rpc.permissions :as perms]
    [app.rpc.quotes :as quotes]
    [app.util.services :as sv]
@@ -680,6 +682,174 @@
   (db/tx-run! cfg delete-organization-project-grant params))
 
 ;; --- MUTATION: Toggle Project Pin
+
+(def ^:private project-team-grant-roles
+  (into #{} (map name) logos.roles/role-priority))
+
+(def ^:private schema:organization-project-team-grant
+  [:map {:title "LogosOrganizationProjectTeamGrant"}
+   [:id ::sm/uuid]
+   [:organization-id ::sm/uuid]
+   [:project-id ::sm/uuid]
+   [:team-id ::sm/uuid]
+   [:role ::sm/text]
+   [:status ::sm/text]
+   [:created-by [:maybe ::sm/uuid]]
+   [:modified-by [:maybe ::sm/uuid]]
+   [:revoked-by [:maybe ::sm/uuid]]
+   [:created-at ct/schema:inst]
+   [:modified-at ct/schema:inst]
+   [:revoked-at [:maybe ct/schema:inst]]])
+
+(def ^:private sql:organization-project-team-grants
+  "SELECT id, organization_id, project_id, team_id, role, status,
+          created_by, modified_by, revoked_by, created_at, modified_at,
+          revoked_at
+     FROM logos_project_team_grant
+    WHERE project_id = ?
+    ORDER BY created_at, team_id, id")
+
+(def ^:private sql:lock-team-grant-project
+  "SELECT p.id, p.organization_id
+     FROM project AS p
+     JOIN logos_organization AS o ON (o.id = p.organization_id)
+    WHERE p.id = ?
+      AND p.deleted_at IS NULL
+      AND o.status = 'active'
+    FOR UPDATE OF p")
+
+(def ^:private sql:lock-team-grant-team
+  "SELECT id FROM team
+    WHERE id = ? AND deleted_at IS NULL
+    FOR KEY SHARE")
+
+(def ^:private sql:upsert-organization-project-team-grant
+  "INSERT INTO logos_project_team_grant
+     (organization_id, project_id, team_id, role, status,
+      created_by, modified_by)
+   VALUES (?, ?, ?, ?, 'active', ?, ?)
+   ON CONFLICT (project_id, team_id) WHERE status = 'active'
+   DO UPDATE SET role = EXCLUDED.role,
+                 modified_by = EXCLUDED.modified_by,
+                 modified_at = clock_timestamp()
+   RETURNING *")
+
+(def ^:private sql:revoke-organization-project-team-grant
+  "UPDATE logos_project_team_grant
+      SET status = 'revoked',
+          revoked_by = ?,
+          revoked_at = clock_timestamp(),
+          modified_by = ?,
+          modified_at = clock_timestamp()
+    WHERE project_id = ?
+      AND team_id = ?
+      AND status = 'active'
+  RETURNING id")
+
+(defn- lock-team-grant-project!
+  [conn project-id]
+  (or (db/exec-one! conn [sql:lock-team-grant-project project-id])
+      (ex/raise :type :not-found
+                :code :object-not-found
+                :hint "not found")))
+
+(defn- check-team-grant-scope!
+  [cfg conn profile-id organization-id team-id]
+  (when-not (db/exec-one! conn [sql:lock-team-grant-team team-id])
+    (ex/raise :type :not-found
+              :code :object-not-found
+              :hint "not found"))
+  (let [team (try
+               (nitrate/call cfg :get-team-organization
+                             {::rpc/profile-id profile-id :team-id team-id})
+               (catch Exception _ nil))]
+    (when-not (= organization-id (get-in team [:organization :id]))
+      (ex/raise :type :validation
+                :code :invalid-team-organization-scope
+                :hint "Team and Project must belong to the same active Organization"))))
+
+(defn- get-organization-project-team-grants
+  [cfg {:keys [::rpc/profile-id project-id]}]
+  (assert-organization-projects-enabled)
+  (db/run! cfg
+           (fn [{:keys [::db/conn]}]
+             (check-grant-management! conn project-id profile-id)
+             (db/exec! conn [sql:organization-project-team-grants project-id]))))
+
+(sv/defmethod ::get-logos-organization-project-team-grants
+  "Return Team grant provenance only to a direct Project owner or admin."
+  {::doc/added "2.20"
+   ::sm/params schema:get-organization-project-grants
+   ::sm/result [:vector schema:organization-project-team-grant]}
+  [cfg params]
+  (get-organization-project-team-grants cfg params))
+
+(def ^:private schema:update-organization-project-team-grant
+  [:map {:title "update-logos-organization-project-team-grant" :closed true}
+   [:project-id ::sm/uuid]
+   [:team-id ::sm/uuid]
+   [:role [:enum "head-of-design" "ux-ui-designer" "developer"
+           "ux-researcher" "project-viewer"]]])
+
+(defn- update-organization-project-team-grant
+  [{:keys [::db/conn] :as cfg}
+   {:keys [::rpc/profile-id project-id team-id role]}]
+  (let [{:keys [organization-id]} (lock-team-grant-project! conn project-id)]
+    (check-grant-management! conn project-id profile-id)
+    (when-not (contains? project-team-grant-roles role)
+      (ex/raise :type :validation
+                :code :invalid-project-role
+                :hint "unsupported Project role"))
+    (check-team-grant-scope! cfg conn profile-id organization-id team-id)
+    (let [row (db/exec-one! conn [sql:upsert-organization-project-team-grant
+                                  organization-id project-id team-id role
+                                  profile-id profile-id])]
+      (rph/with-meta {:id (:id row)
+                      :project-id project-id
+                      :team-id team-id
+                      :role role
+                      :status (:status row)}
+        {::audit/props {:project-id project-id
+                        :team-id team-id
+                        :role role}}))))
+
+(sv/defmethod ::update-logos-organization-project-team-grant
+  "Create or update one explicit Team-to-Project role grant. Organization
+  scope is verified from Nitrate and the database; client flags are rejected."
+  {::doc/added "2.20"
+   ::webhooks/event? true
+   ::sm/params schema:update-organization-project-team-grant}
+  [cfg params]
+  (assert-organization-projects-enabled)
+  (db/tx-run! cfg update-organization-project-team-grant params))
+
+(def ^:private schema:delete-organization-project-team-grant
+  [:map {:title "delete-logos-organization-project-team-grant" :closed true}
+   [:project-id ::sm/uuid]
+   [:team-id ::sm/uuid]])
+
+(defn- delete-organization-project-team-grant
+  [{:keys [::db/conn]} {:keys [::rpc/profile-id project-id team-id]}]
+  (lock-team-grant-project! conn project-id)
+  (check-grant-management! conn project-id profile-id)
+  (let [rows (db/exec! conn [sql:revoke-organization-project-team-grant
+                             profile-id profile-id project-id team-id])]
+    (rph/with-meta {:project-id project-id
+                    :team-id team-id
+                    :revoked (boolean (seq rows))}
+      {::audit/props {:project-id project-id
+                      :team-id team-id
+                      :revoked (boolean (seq rows))}})))
+
+(sv/defmethod ::delete-logos-organization-project-team-grant
+  "Revoke an active Team-to-Project role grant. Revocation is serialized by
+  the Project lock shared with protected content writes."
+  {::doc/added "2.20"
+   ::webhooks/event? true
+   ::sm/params schema:delete-organization-project-team-grant}
+  [cfg params]
+  (assert-organization-projects-enabled)
+  (db/tx-run! cfg delete-organization-project-team-grant params))
 
 (def ^:private
   sql:update-project-pin

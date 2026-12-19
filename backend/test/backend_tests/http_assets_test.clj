@@ -292,7 +292,11 @@
                     "file-data"
                     "file-change"]]
       (t/testing (str "bucket: " bucket)
-        (let [object   (create-storage-object! storage bucket "some data")
+        (let [object   (create-storage-object!
+                        storage bucket "some data"
+                        (cond-> {}
+                          (= bucket "tempfile")
+                          (assoc :profile-id (:id profile))))
               request  {:path-params {:id (str (:id object))}}]
 
           ;; Without auth → 401
@@ -360,7 +364,11 @@
                     "file-data"
                     "file-change"]]
       (t/testing (str "bucket: " bucket)
-        (let [object   (create-storage-object! storage bucket "some data")
+        (let [object   (create-storage-object!
+                        storage bucket "some data"
+                        (cond-> {}
+                          (= bucket "tempfile")
+                          (assoc :profile-id (:id profile))))
               request  {:path-params {:id (str (:id object))}
                         ::session/profile-id (:id profile)}
               response (assets/objects-handler cfg request)]
@@ -945,6 +953,67 @@
         (t/is (nil? (get (::yres/headers response) "location")))
         (t/is (yres/stream-body? (::yres/body response)))))))
 
+(t/deftest organization-thumbnail-by-id-stream-rechecks-access-before-bytes
+  (let [storage (-> (:app.storage/storage th/*system*)
+                    configure-storage-backend)
+        cfg     (make-handler-cfg storage)
+        owner   (th/create-profile* 1)
+        grantee (th/create-profile* 2)
+        flags   (into cf/flags [:logos-organizations
+                                :logos-organization-projects
+                                :link-preview])
+        object-id (uuid/next)
+        output  (ByteArrayOutputStream.)
+        data    (.getBytes "private thumbnail bytes" "UTF-8")]
+    (with-redefs [cf/flags flags]
+      (let [organization (:result (th/command!
+                                   {::th/type :create-logos-organization
+                                    ::rpc/profile-id (:id owner)
+                                    :name (str "Stream Org " (uuid/next))}))
+            project      (:result (th/command!
+                                   {::th/type :create-logos-organization-project
+                                    ::rpc/profile-id (:id owner)
+                                    :organization-id (:id organization)
+                                    :team-id (:default-team-id owner)
+                                    :name (str "Stream Project " (uuid/next))}))
+            file         (th/create-file* 1 {:profile-id (:id owner)
+                                             :project-id (:id project)})]
+        (db/insert! th/*pool* :storage-object
+                    {:id object-id
+                     :size (alength data)
+                     :backend "s3"
+                     :metadata (db/tjson {:bucket "file-thumbnail"
+                                          :content-type "image/png"})
+                     :status "valid"})
+        (db/exec! th/*pool*
+                  ["INSERT INTO file_thumbnail (file_id, revn, media_id)
+                     VALUES (?, 1, ?)"
+                   (:id file) object-id])
+        (db/exec! th/*pool*
+                  ["INSERT INTO project_profile_rel
+                      (project_id, profile_id, is_owner, is_admin, can_edit)
+                    VALUES (?, ?, false, false, true)"
+                   (:id project) (:id grantee)])
+        (with-redefs [sto/get-object-data (fn [_ _]
+                                            (ByteArrayInputStream. data))]
+          (let [response (assets/objects-handler
+                          cfg
+                          {:path-params {:id (str object-id)}
+                           ::session/profile-id (:id grantee)})]
+            (t/is (= 200 (::yres/status response)))
+            (t/is (= "private, no-store"
+                     (get (::yres/headers response) "cache-control")))
+            (t/is (yres/stream-body? (::yres/body response)))
+            (db/exec! th/*pool*
+                      ["DELETE FROM project_profile_rel
+                         WHERE project_id = ? AND profile_id = ?"
+                       (:id project) (:id grantee)])
+            (t/is (thrown? Exception
+                           (rcp/write-body-to-stream (::yres/body response)
+                                                     nil output)))
+            (t/is (zero? (.size output))
+                  "revocation before stream execution sends no object bytes")))))))
+
 (t/deftest file-thumbnail-by-file-handler-preserves-filesystem-delivery
   (let [storage (-> (:app.storage/storage th/*system*)
                     configure-storage-backend)
@@ -1281,9 +1350,8 @@
         response  (assets/objects-handler cfg request)]
     (t/is (= 404 (::yres/status response)))))
 
-(t/deftest objects-handler-tempfile-no-stored-profile-id-serves
-  ;; Legacy tempfile objects without stored profile-id should be accessible
-  ;; to any authenticated user (backward compatibility).
+(t/deftest objects-handler-tempfile-no-stored-profile-id-denies
+  ;; Legacy temporary objects without a stored owner fail closed.
   (let [storage   (-> (:app.storage/storage th/*system*)
                       (configure-storage-backend))
         cfg       (make-handler-cfg storage)
@@ -1292,7 +1360,7 @@
         request   {:path-params {:id (str (:id object))}
                    ::session/profile-id (:id stranger)}
         response  (assets/objects-handler cfg request)]
-    (t/is (= 204 (::yres/status response)))))
+    (t/is (= 404 (::yres/status response)))))
 
 ;; ----------------------------------------------------------------
 ;; Tests: asset request metrics

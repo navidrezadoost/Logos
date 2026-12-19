@@ -873,8 +873,9 @@
       AND ppr.profile_id = ?")
 
 (def ^:private sql:lock-team-project-rows-for-cleanup
-  "Take a transaction-scoped `FOR NO KEY UPDATE` lock on every live Project of
-   a Team, in one statement and in `ORDER BY id` sequence (P0-018B1-CF4,
+  "Take a transaction-scoped `FOR NO KEY UPDATE` lock on every live Project
+   owned by a Team or actively granted to that Team, in one statement and in
+   `ORDER BY id` sequence (P0-018B1-CF4,
    extended in CF7 to every authority-reducing writer). Every live Project of
    the Team is locked, not only the ones with an explicit
    `project_profile_rel` row, because a merge or a Publish authorizes through
@@ -905,7 +906,12 @@
 
   "SELECT p.id
      FROM project AS p
-    WHERE p.team_id = ?
+    WHERE (p.team_id = ?
+           OR EXISTS (SELECT 1
+                        FROM logos_project_team_grant AS g
+                       WHERE g.project_id = p.id
+                         AND g.team_id = ?
+                         AND g.status = 'active'))
       AND p.deleted_at IS NULL
     ORDER BY p.id ASC
     FOR NO KEY UPDATE")
@@ -917,7 +923,7 @@
    row locks. Sorting by id keeps two writers, and the merge (which locks a
    single Project), from forming a wait cycle on shared Project rows."
   [conn team-id]
-  (db/exec! conn [sql:lock-team-project-rows-for-cleanup team-id]))
+  (db/exec! conn [sql:lock-team-project-rows-for-cleanup team-id team-id]))
 
 (defn- delete-team-rels
   [conn profile-id team-id]
@@ -1048,6 +1054,10 @@
       (ex/raise :type :validation
                 :code :non-deletable-team
                 :hint "impossible to delete default team"))
+
+    ;; Team deactivation revokes every Team-derived Project grant. Serialize
+    ;; it with protected Project writes before the Team row changes.
+    (lock-team-project-rows-for-cleanup! conn team-id)
 
     (let [delay (ldel/get-deletion-delay team)
           team  (db/update! conn :team

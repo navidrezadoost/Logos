@@ -74,6 +74,7 @@
     [:profile-id      {:optional true} ::sm/uuid]
     [:organization-id {:optional true} ::sm/uuid]
     [:file-id         {:optional true} ::sm/uuid]
+    [:source-file-ids {:optional true} [:vector ::sm/uuid]]
     [:id              {:optional true} ::sm/uuid]]
    [:fn {:error/message "storage metadata is missing a required key for its bucket"}
     bucket-requirements-present?]])

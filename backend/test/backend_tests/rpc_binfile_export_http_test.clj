@@ -418,6 +418,30 @@
       ;; The unreadable library is absent from the archive.
       (t/is (not-any? #(= (str lib-file) (str (:id %))) (:files manifest))))))
 
+(t/deftest exported-archive-is-denied-after-project-grant-revocation
+  (let [client-a (http-client)
+        client-b (http-client)
+        {:keys [cookie-a cookie-b root-project root-file]}
+        (setup-cross-domain-library client-a client-b)
+        {:keys [events]}
+        (export-binfile! client-b cookie-b
+                         {:file-id root-file :type :detach-libraries})
+        url (some-> (find-event events :end) :data str)
+        object-id (object-id-from-url url)
+        asset-uri (str "/assets/by-id/" object-id)]
+    (t/is (= 204 (:status (send-request client-b
+                                        {:method :get :uri asset-uri
+                                         :cookie cookie-b}))))
+
+    ;; The generated object carries source File ids, so the asset route must
+    ;; recheck current Project access on every delivery.
+    (rpc client-a cookie-a "delete-logos-organization-project-grant"
+         {:project-id root-project :email "p017a-viewer@example.test"})
+
+    (t/is (= 404 (:status (send-request client-b
+                                        {:method :get :uri asset-uri
+                                         :cookie cookie-b}))))))
+
 (t/deftest closed-schema-rejects-trusted-export-injection
   (let [client-a (http-client)
         client-b (http-client)

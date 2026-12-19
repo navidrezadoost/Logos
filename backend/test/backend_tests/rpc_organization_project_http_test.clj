@@ -29,10 +29,12 @@
    [app.migrations]
    [app.migrations :as migrations]
    [app.msgbus :as mbus]
+   [app.nitrate :as nitrate]
    [app.rpc :as-alias rpc]
    [app.rpc.commands.logos-organizations]
    [app.rpc.commands.projects]
    [app.rpc.commands.teams]
+   [app.rpc.permissions :as permissions]
    [app.storage :as sto]
    [app.util.websocket :as util-ws]
    [app.worker :as wrk]
@@ -187,6 +189,7 @@
   (validate-isolated-target!)
   (fs/create-dir storage-dir)
   (with-redefs [cf/flags (flags/parse flags/default r2-flags)
+                permissions/*enable-team-project-grants-for-tests* true
                 app.common.features/get-enabled-features
                 (fn [& _] app.common.features/supported-features)
                 app.loggers.audit/submit
@@ -313,6 +316,17 @@
 (defn- db-exec-one!
   [sql & params]
   (db/exec-one! th/*pool* (into [sql] params)))
+
+(defn- wait-for-advisory-lock-waiter
+  [timeout-ms]
+  (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
+    (loop []
+      (cond
+        (pos? (:n (db-exec-one!
+                   "SELECT count(*) AS n FROM pg_locks
+                     WHERE locktype = 'advisory' AND NOT granted"))) true
+        (> (System/currentTimeMillis) deadline) false
+        :else (do (Thread/sleep 5) (recur))))))
 
 (defn- ->uuid
   [value]
@@ -442,6 +456,29 @@
   [response]
   (and (= 404 (:status response))
        (= "not-found" (:type (:data response)))))
+
+(declare ^:private grant-project!)
+
+(t/deftest soft-deleted-organization-project-revokes-direct-file-and-project-access
+  (let [client  (http-client)
+        owner   (signup! client 50 "a-deleted-project-owner@example.com")
+        reader  (signup! client 51 "a-deleted-project-reader@example.com")
+        project (create-org-project! client (:cookie owner)
+                                     (:default-team-id owner)
+                                     "Deleted Project Scope")
+        file    (create-file! 50 (->uuid (:project-id project))
+                              (:id owner) "deleted-project-file")]
+    (grant-project! (:project-id project) (:id reader) :can-edit false)
+    (t/is (= 200 (:status (rpc client (:cookie reader) "get-project"
+                               {:id (:project-id project)}))))
+    (t/is (= 200 (:status (rpc client (:cookie reader) "get-file"
+                               {:id (str (:id file))}))))
+    (db-exec! "UPDATE project SET deleted_at = clock_timestamp() WHERE id = ?"
+              (->uuid (:project-id project)))
+    (t/is (not= 200 (:status (rpc client (:cookie reader) "get-project"
+                                  {:id (:project-id project)}))))
+    (t/is (not= 200 (:status (rpc client (:cookie reader) "get-file"
+                                  {:id (str (:id file))}))))))
 
 (defn- add-org-member!
   [org-id profile-id role]
@@ -1001,6 +1038,31 @@
             (t/is (= 204 (:status authorized)))
             (t/is (= "private, no-store"
                      (get-in authorized [:headers "cache-control"])))))))))
+
+(t/deftest organization-file-link-preview-hides-private-metadata
+  (let [client    (http-client)
+        owner     (signup! client 48 "a-link-preview-private-org@example.com")
+        project   (create-org-project! client (:cookie owner)
+                                       (:default-team-id owner)
+                                       "Private Link Preview Org")
+        file      (create-file! 48 (->uuid (:project-id project))
+                                (:id owner) "secret organization file name")
+        thumbnail (put-object! "file-thumbnail" "private preview thumbnail")
+        _         (link-file-thumbnail! (:id file) (:id thumbnail))]
+    (with-redefs [cf/flags (conj cf/flags :link-preview)]
+      (let [response (get-asset client (str "/link-preview?file-id=" (:id file)))]
+        (t/is (= 200 (:status response)))
+        (t/is (str/includes? (:body response) "Penpot | Full-stack design"))
+        (t/is (not (str/includes? (:body response) "secret organization file name")))
+        (t/is (not (str/includes? (:body response) (str (:id thumbnail)))))
+        (t/is (str/includes? (:body response) "/images/penpot-link-preview.png"))))))
+
+(t/deftest ownerless-tempfile-is-not-readable
+  (let [client (http-client)
+        owner  (signup! client 49 "a-ownerless-tempfile@example.com")
+        object (put-object! "tempfile" "unbound temporary bytes")]
+    (t/is (= 404 (:status (get-asset client (str "/assets/by-id/" (:id object))
+                                     :cookie (:cookie owner)))))))
 
 (t/deftest page-restricted-share-cannot-fetch-file-thumbnail-over-http
   (let [client    (http-client)
@@ -2047,7 +2109,354 @@
                            "get-logos-organization-project-grants"
                            {:project-id project-id})))))
 
+(t/deftest organization-project-team-grants-are-scoped-and-revocable
+  (let [client (http-client)
+        owner (signup! client 1 "c-team-grant-owner@example.com")
+        member (signup! client 2 "c-team-grant-member@example.com")
+        stranger (signup! client 3 "c-team-grant-stranger@example.com")
+        team-id (:default-team-id owner)
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie owner) team-id
+                                     "C Team Grant Project")
+        file (create-file! 1 (->uuid project-id) (:id owner)
+                           "c-team-grant-file")
+        file-id (str (:id file))
+        page-id (get-in file [:data :pages 0])
+        thread (rpc client (:cookie owner) "create-comment-thread"
+                    {:file-id file-id
+                     :page-id page-id
+                     :position {:x 0 :y 0}
+                     :content "scoped comment"
+                     :frame-id (str uuid/zero)})
+        other-org-id (uuid/next)
+        team-organization (atom (->uuid org-id))
+        active-grant
+        (fn []
+          (db-exec-one!
+           "SELECT id, role, status, organization_id
+              FROM logos_project_team_grant
+             WHERE project_id = ? AND team_id = ? AND status = 'active'"
+           (->uuid project-id) (->uuid team-id)))]
+    (add-team-member! team-id (:id member))
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-team-organization
+                      {:organization {:id @team-organization}}
+
+                      :get-teams-organizations
+                      (mapv (fn [id]
+                              {:id id
+                               :organization {:id @team-organization}})
+                            (:team-ids params))
+
+                      :get-organization-membership
+                      {:is-member true :organization-id @team-organization}
+
+                      nil))]
+      (t/is (not-found? (rpc client (:cookie member) "get-file"
+                             {:id file-id}))
+            "native Team membership alone does not grant Project access")
+
+      (t/is (not-found?
+             (rpc client (:cookie member)
+                  "update-logos-organization-project-team-grant"
+                  {:project-id project-id
+                   :team-id team-id
+                   :role "developer"}))
+            "Team membership does not grant authority to manage Project grants")
+
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "update-logos-organization-project-team-grant"
+                     {:project-id project-id
+                      :team-id team-id
+                      :role "ux-ui-designer"}))))
+      (t/is (= {:role "ux-ui-designer"
+                :status "active"
+                :organization-id (->uuid org-id)}
+               (select-keys (active-grant)
+                            [:role :status :organization-id])))
+
+      (t/is (= 200 (:status (rpc client (:cookie member) "get-file"
+                                 {:id file-id})))
+            "an active member of a same-Organization granted Team can read")
+      (t/is (= 200 (:status thread))
+            "the directly granted Project owner can create a comment thread")
+
+      ;; These discovery queries still use direct-grant SQL filters. Until a
+      ;; batched Nitrate-aware adapter is in place, a Team grant must not make
+      ;; a Project appear in an unqualified listing or search result.
+      (t/is (not-any? #(= project-id (:id %))
+                      (:data (rpc client (:cookie member) "get-projects"
+                                  {:team-id team-id})))
+            "Team-only Project access is not exposed by the legacy Team list")
+      (t/is (not-any? #(= project-id (:id %))
+                      (:data (rpc client (:cookie member) "get-all-projects" {})))
+            "Team-only Project access is not exposed by the global list")
+      (t/is (empty? (:data (rpc client (:cookie member) "search-files"
+                                {:team-id team-id :search-term "c-team-grant-file"})))
+            "Team-only Project access is not exposed by the legacy search")
+      (t/is (empty? (:data (rpc client (:cookie member) "get-comment-threads"
+                                {:file-id file-id})))
+            "Team-only Project access is not exposed by the legacy thread query")
+      (t/is (empty? (:data (rpc client (:cookie member) "get-unread-comment-threads"
+                                {:team-id team-id})))
+            "Team-only Project access is not exposed in unread thread results")
+
+      (t/is (not-found? (rpc client (:cookie stranger) "get-file"
+                             {:id file-id}))
+            "a profile outside the granted Team cannot read the Project")
+
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "update-logos-organization-project-grant"
+                     {:project-id project-id
+                      :email "c-team-grant-member@example.com"
+                      :role "project-viewer"})))
+            "the Project owner can add a direct viewer grant")
+      (let [project (rpc client (:cookie member) "get-project"
+                         {:id project-id})]
+        (t/is (= 200 (:status project)))
+        (t/is (false? (get-in project [:data :permissions :can-edit]))
+              "the direct viewer role overrides the Team editor role"))
+      (t/is (some #(= project-id (:id %))
+                  (:data (rpc client (:cookie member) "get-all-projects" {})))
+            "a direct viewer grant appears in the Project listing")
+      (t/is (some #(= file-id (:id %))
+                  (:data (rpc client (:cookie member) "search-files"
+                              {:team-id team-id :search-term "c-team-grant-file"})))
+            "a direct viewer grant can discover authorized Files")
+      (t/is (some #(= (get-in thread [:data :id]) (:id %))
+                  (:data (rpc client (:cookie member) "get-comment-threads"
+                              {:file-id file-id})))
+            "a direct viewer grant can read authorized comment threads")
+
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "delete-logos-organization-project-grant"
+                     {:project-id project-id
+                      :email "c-team-grant-member@example.com"})))
+            "the Project owner can remove the direct grant")
+      (let [project (rpc client (:cookie member) "get-project"
+                         {:id project-id})]
+        (t/is (= 200 (:status project)))
+        (t/is (true? (get-in project [:data :permissions :can-edit]))
+              "the Team editor role becomes effective after direct removal"))
+
+      (t/is (not-found?
+             (rpc client (:cookie member)
+                  "get-logos-organization-project-team-grants"
+                  {:project-id project-id}))
+            "grant provenance is visible only to Project managers")
+
+      (let [grants (rpc client (:cookie owner)
+                        "get-logos-organization-project-team-grants"
+                        {:project-id project-id})]
+        (t/is (= 200 (:status grants)))
+        (t/is (= "ux-ui-designer" (get-in grants [:data 0 :role]))))
+
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "update-logos-organization-project-team-grant"
+                     {:project-id project-id
+                      :team-id team-id
+                      :role "developer"})))
+            "the Project owner can update the fixed Team role")
+      (t/is (= "developer" (:role (active-grant))))
+
+      (reset! team-organization other-org-id)
+      (let [cross-scope
+            (rpc client (:cookie owner)
+                 "update-logos-organization-project-team-grant"
+                 {:project-id project-id
+                  :team-id team-id
+                  :role "developer"})]
+        (t/is (= "invalid-team-organization-scope"
+                 (get-in cross-scope [:data :code])))
+        (t/is (= "developer" (:role (active-grant)))
+              "a failed cross-Organization update leaves the grant unchanged"))
+
+      (reset! team-organization (->uuid org-id))
+      (let [forged (rpc client (:cookie owner)
+                        "update-logos-organization-project-team-grant"
+                        {:project-id project-id
+                         :team-id team-id
+                         :role "ux-ui-designer"
+                         :can-edit true})]
+        (t/is (= 400 (:status forged)))
+        (t/is (= "params-validation" (get-in forged [:data :code]))))
+
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "delete-logos-organization-project-team-grant"
+                     {:project-id project-id :team-id team-id})))
+            "the Project owner can revoke the Team grant")
+      (t/is (= 0 (:n (db-exec-one!
+                      "SELECT count(*) AS n FROM logos_project_team_grant
+                        WHERE project_id = ? AND team_id = ? AND status = 'active'"
+                      (->uuid project-id) (->uuid team-id)))))
+      (t/is (= 1 (:n (db-exec-one!
+                      "SELECT count(*) AS n FROM logos_project_team_grant
+                        WHERE project_id = ? AND team_id = ? AND status = 'revoked'
+                          AND revoked_by = ? AND revoked_at IS NOT NULL"
+                      (->uuid project-id) (->uuid team-id) (->uuid (:id owner)))))
+            "revocation keeps the historical grant row")
+      (t/is (not-found? (rpc client (:cookie member) "get-file"
+                             {:id file-id}))
+            "revocation blocks later file reads"))))
+
+(t/deftest team-grant-revocation-wins-before-a-parked-file-write
+  (let [client (http-client)
+        owner (signup! client 71 "c-team-race-owner@example.com")
+        member (signup! client 72 "c-team-race-member@example.com")
+        team-id (:default-team-id owner)
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie owner) team-id
+                                     "C Team Race Project")
+        file (create-file! 71 (->uuid project-id) (:id owner)
+                           "c-team-race-file")
+        file-id (str (:id file))
+        team-organization (->uuid org-id)
+        holder (db/open th/*pool*)]
+    (add-team-member! team-id (:id member) :can-edit true)
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-team-organization
+                      {:organization {:id team-organization}}
+
+                      :get-teams-organizations
+                      (mapv (fn [id]
+                              {:id id :organization {:id team-organization}})
+                            (:team-ids params))
+
+                      :get-organization-membership
+                      {:is-member true :organization-id team-organization}
+
+                      nil))]
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "update-logos-organization-project-team-grant"
+                     {:project-id project-id :team-id team-id :role "developer"}))))
+      (let [file-data (get-in (rpc client (:cookie member) "get-file"
+                                   {:id file-id})
+                              [:data])
+            before-revn (:revn file-data)]
+        (try
+          (db/exec-one! holder ["BEGIN"])
+          (db/xact-lock! holder (->uuid file-id))
+          (let [write-fut (future
+                            (update-file-request-at
+                             client (:cookie member) file-id file-data
+                             [{:type :add-page
+                               :id (uuid/next)
+                               :name "must-not-commit"}]))
+                waiting? (wait-for-advisory-lock-waiter 10000)]
+            (t/is waiting? "the real update request waits on the held File lock")
+            (let [revoked (rpc client (:cookie owner)
+                               "delete-logos-organization-project-team-grant"
+                               {:project-id project-id :team-id team-id})]
+              (t/is (= 200 (:status revoked)) "the owner commits grant revocation")
+              (db/exec-one! holder ["COMMIT"])
+              (let [write-result (deref write-fut 20000 ::timeout)
+                    after (get-in (rpc client (:cookie owner) "get-file"
+                                       {:id file-id})
+                                  [:data :revn])]
+                (t/is (not= ::timeout write-result))
+                (t/is (not-found? write-result)
+                      "the protected write rechecks the revoked Team grant")
+                (t/is (= before-revn after)
+                      "the File revision does not advance after revocation"))))
+          (finally
+            (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+            (.close holder)))))))
+
 ;; ---------------------------------------------------------------------------
+;; Team membership revocation has the same protected-write boundary as grant
+;; revocation. The writer waits on its real File advisory lock while the owner
+;; removes the Team relation in a separate HTTP transaction.
+(t/deftest team-membership-revocation-wins-before-a-parked-file-write
+  (let [client (http-client)
+        owner (signup! client 73 "c-team-member-race-owner@example.com")
+        member (signup! client 74 "c-team-member-race-member@example.com")
+        team-id (:default-team-id owner)
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie owner) team-id
+                                     "C Team Member Race Project")
+        file (create-file! 73 (->uuid project-id) (:id owner)
+                           "c-team-member-race-file")
+        file-id (str (:id file))
+        team-organization (->uuid org-id)
+        holder (db/open th/*pool*)]
+    (add-team-member! team-id (:id member) :can-edit true)
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-team-organization
+                      {:organization {:id team-organization}}
+
+                      :get-teams-organizations
+                      (mapv (fn [id]
+                              {:id id :organization {:id team-organization}})
+                            (:team-ids params))
+
+                      :get-organization-membership
+                      {:is-member true :organization-id team-organization}
+
+                      nil))]
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "update-logos-organization-project-team-grant"
+                     {:project-id project-id :team-id team-id :role "developer"}))))
+      (let [file-data (get-in (rpc client (:cookie member) "get-file"
+                                   {:id file-id})
+                              [:data])
+            before-revn (:revn file-data)]
+        (try
+          (db/exec-one! holder ["BEGIN"])
+          (db/xact-lock! holder (->uuid file-id))
+          (let [write-fut (future
+                            (update-file-request-at
+                             client (:cookie member) file-id file-data
+                             [{:type :add-page
+                               :id (uuid/next)
+                               :name "member-revoked-before-write"}]))
+                waiting? (wait-for-advisory-lock-waiter 10000)]
+            (t/is waiting? "the real update request waits on the held File lock")
+            (let [revoked (rpc client (:cookie owner) "delete-team-member"
+                               {:team-id team-id :member-id (str (:id member))})]
+              (t/is (contains? #{200 204} (:status revoked))
+                    "the owner commits membership removal")
+              (t/is (zero? (:n (db-exec-one!
+                                "SELECT count(*) AS n FROM team_profile_rel
+                                  WHERE team_id = ? AND profile_id = ?"
+                                (->uuid team-id) (:id member))))
+                    "Team membership is gone before the protected write resumes")
+              (db/exec-one! holder ["COMMIT"])
+              (let [write-result (deref write-fut 20000 ::timeout)
+                    after (get-in (rpc client (:cookie owner) "get-file"
+                                       {:id file-id})
+                                  [:data :revn])]
+                (t/is (not= ::timeout write-result))
+                (t/is (not-found? write-result)
+                      "the protected write rechecks active Team membership")
+                (t/is (= before-revn after)
+                      "the File revision does not advance after membership removal"))))
+          (finally
+            (try (db/exec-one! holder ["ROLLBACK"]) (catch Throwable _ nil))
+            (.close holder)))))))
+
 ;; Grant and revoke commands
 ;; ---------------------------------------------------------------------------
 

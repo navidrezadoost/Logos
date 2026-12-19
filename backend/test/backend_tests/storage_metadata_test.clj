@@ -129,6 +129,14 @@
                                                   :content-type "application/zip"
                                                   :profile-id "86907e95-1cb8-8122-8008-4eb7ba07d89d"}))))
 
+(t/deftest encode-rejects-malformed-export-source-file-ids
+  (t/is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"invalid storage object metadata"
+                          (stsch/encode-metadata
+                           {:bucket "tempfile"
+                            :content-type "application/zip"
+                            :source-file-ids ["not-a-uuid"]}))))
+
 (t/deftest encode-rejects-unknown-bucket
   (t/is (thrown-with-msg? clojure.lang.ExceptionInfo
                           #"invalid storage object metadata"

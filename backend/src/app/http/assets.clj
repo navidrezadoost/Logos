@@ -203,9 +203,15 @@
   The final object lookup is the authorization boundary for public buckets,
   whose bytes may otherwise be served without a session."
   [pool obj]
-  (let [{:keys [bucket file-id]} (meta obj)
+  (let [{:keys [bucket file-id source-file-ids]} (meta obj)
         id (:id obj)]
     (cond
+      ;; Export archives are temporary objects, but their bytes remain
+      ;; protected by the current permissions on every serialized source.
+      ;; Older temporary objects without this metadata require a stored owner.
+      (and (= bucket sto/tempfile-bucket) (seq source-file-ids))
+      source-file-ids
+
       (= bucket "file-data")
       (when (and file-id
                  (:organization-id
@@ -253,12 +259,13 @@
 
 (defn- tempfile-owner-match?
   "Check if the request's profile-id matches the tempfile's stored owner.
-   Returns true if no profile-id was stored (legacy objects)."
+   Missing owner metadata fails closed."
   [obj request]
   (let [stored-profile-id (:profile-id (meta obj))
         request-profile-id (request-profile-id request)]
-    (or (nil? stored-profile-id)
-        (= stored-profile-id request-profile-id))))
+    (and stored-profile-id
+         request-profile-id
+         (= stored-profile-id request-profile-id))))
 
 (defn- serve-object-measured
   "Serve `obj`, recording one asset metric per outcome. A failure is
@@ -278,7 +285,7 @@
     (.transferTo input output)))
 
 (defn- serve-object-streamed
-  [{:keys [::sto/storage] :as cfg} route obj]
+  [{:keys [::sto/storage] :as cfg} route obj authorize]
   (let [mdata   (meta obj)
         headers (cond-> {"cache-control" "private, no-store"
                          "content-length" (str (:size obj))}
@@ -289,6 +296,8 @@
      ::yres/body (yres/stream-body
                   (fn [_ output]
                     (try
+                      (when (and authorize (not (authorize)))
+                        (ex/raise :type :not-found :hint "object not found"))
                       (copy-object-to-output! storage obj output)
                       (emit-asset! cfg route obj 200)
                       (catch Throwable cause
@@ -319,6 +328,7 @@
       ;; The response stays 404 to avoid leaking existence, but the
       ;; metric records the internal 401 outcome.
       (and (= (-> obj meta :bucket) sto/tempfile-bucket)
+           (not (seq (:source-file-ids (meta obj))))
            (not (tempfile-owner-match? obj request)))
       (do
         (emit-asset! cfg "by-id" obj 401)
@@ -339,7 +349,17 @@
         {::yres/status 404})
 
       :else
-      (serve-object-measured cfg "by-id" obj))))
+      (let [organization-scoped?
+            (some (complement map?) (scoped-file-ids pool obj))]
+        (if (and organization-scoped?
+                 (contains? #{:s3 :assets-s3} (:backend obj)))
+          (let [response (serve-object-streamed
+                          cfg "by-id" obj
+                          #(scoped-object-readable? pool
+                                                    (request-profile-id request)
+                                                    obj))]
+            (assoc-in response [::yres/headers "cache-control"] "private, no-store"))
+          (serve-object-measured cfg "by-id" obj))))))
 
 (defn- generic-handler
   "A generic handler helper/common code for file-media based handlers."
@@ -362,9 +382,25 @@
           (do
             (emit-asset! cfg route nil 403)
             {::yres/status 404})
-          (let [sobj (sto/get-object storage (kf mobj))]
+          (let [sobj           (sto/get-object storage (kf mobj))
+                organization? (some? (:organization-id
+                                      (db/exec-one!
+                                       pool
+                                       ["SELECT p.organization_id
+                                           FROM file AS f
+                                           JOIN project AS p ON p.id = f.project_id
+                                          WHERE f.id = ?"
+                                        file-id])))]
             (if sobj
-              (serve-object-measured cfg route sobj)
+              (if (and organization?
+                       (contains? #{:s3 :assets-s3} (:backend sobj)))
+                (let [response (serve-object-streamed
+                                cfg route sobj
+                                #(-> (perms/get-file-read-permissions
+                                      pool profile-id file-id share-id)
+                                     :can-read))]
+                  (assoc-in response [::yres/headers "cache-control"] "private, no-store"))
+                (serve-object-measured cfg route sobj))
               (do
                 (emit-asset! cfg route nil 404)
                 {::yres/status 404}))))))))
@@ -424,7 +460,7 @@
         {::yres/status 404})
       (let [stream?  (contains? #{:s3 :assets-s3} (:backend obj))
             response (if stream?
-                       (serve-object-streamed cfg route obj)
+                       (serve-object-streamed cfg route obj nil)
                        (serve-object-measured cfg route obj))]
         ;; A response authorized for one File must not be replayed from a
         ;; shared browser or proxy cache under another session.

@@ -41,6 +41,28 @@
       (ex/raise :type :validation
                 :code :cant-move-default-team))))
 
+(def ^:private sql:lock-active-project-grants-for-team
+  "SELECT p.id
+     FROM project AS p
+     JOIN logos_project_team_grant AS g ON (g.project_id = p.id)
+    WHERE g.team_id = ANY(?)
+      AND g.status = 'active'
+      AND p.deleted_at IS NULL
+    ORDER BY p.id
+    FOR NO KEY UPDATE OF p")
+
+(defn- check-team-project-grant-scope-change!
+  [conn team-ids source-organization-id target-organization-id]
+  (when (seq team-ids)
+    (let [team-ids-array (db/create-array conn "uuid" (vec team-ids))
+          grants (db/exec! conn [sql:lock-active-project-grants-for-team
+                                 team-ids-array])]
+      (when (and (seq grants)
+                 (not= source-organization-id target-organization-id))
+        (ex/raise :type :validation
+                  :code :team-has-active-project-grants
+                  :hint "Revoke active Project grants before moving this Team")))))
+
 
 (def schema:connectivity
   [:map {:title "nitrate-connectivity"}
@@ -359,6 +381,8 @@
 
     ;; Detach retained owned teams from the organization in Nitrate.
     ;; Nitrate will rehome them to its fallback/default organization.
+    (check-team-project-grant-scope-change!
+     conn (sort detach-from-organization-team-ids) id nil)
     (doseq [team-id detach-from-organization-team-ids]
       (nitrate/call cfg :remove-team-from-organization {:team-id team-id
                                                         :organization-id id}))
@@ -436,7 +460,8 @@
 
 (sv/defmethod ::remove-team-from-organization
   {::doc/added "2.18"
-   ::sm/params schema:remove-team-from-organization}
+   ::sm/params schema:remove-team-from-organization
+   ::db/transaction true}
   [cfg {:keys [::rpc/profile-id  team-id organization-id organization-name]}]
 
   (assert-is-owner cfg profile-id team-id)
@@ -456,6 +481,9 @@
           (ex/raise :type :validation
                     :code :not-allowed
                     :hint "You are not allowed to move teams that are part of this organization. If you need more information, contact the owner.")))))
+
+  (check-team-project-grant-scope-change!
+   (::db/conn cfg) [team-id] organization-id nil)
 
   ;; Api call to nitrate
   (nitrate/call cfg :remove-team-from-organization {:team-id team-id :organization-id organization-id})
@@ -553,6 +581,9 @@
         (ex/raise :type :validation
                   :code :not-allowed
                   :hint "You are not allowed to add teams in this organization"))
+
+      (check-team-project-grant-scope-change!
+       (::db/conn cfg) [team-id] source-organization-id organization-id)
 
       ;; Add teammates to the organization if needed
       (let [team-members (db/query cfg :team-profile-rel {:team-id team-id})

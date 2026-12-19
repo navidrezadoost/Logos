@@ -9,10 +9,13 @@
   (:require
    [app.binfile.common :as bfc]
    [app.common.exceptions :as ex]
+   [app.common.logging :as l]
    [app.common.schema :as sm]
    [app.config :as cf]
    [app.db :as db]
-   [app.nitrate :as nitrate]))
+   [app.nitrate :as nitrate]
+   [app.rpc :as-alias rpc]
+   [app.rpc.logos-project-roles :as logos.roles]))
 
 (def schema:permissions
   [:map {:title "Permissions"}
@@ -25,6 +28,10 @@
 
 (def valid-roles
   #{:admin :owner :editor :viewer})
+
+(def ^:dynamic ^:no-doc *enable-team-project-grants-for-tests*
+  "Test-only opt-in. Runtime configuration cannot enable Team-derived access."
+  false)
 
 (defn assign-role-flags
   [params role]
@@ -158,27 +165,103 @@
   "SELECT is_owner, is_admin, can_edit FROM project_profile_rel
     WHERE project_id = ? AND profile_id = ?")
 
+(def ^:private sql:active-organization-project
+  "SELECT p.id
+     FROM project AS p
+    WHERE p.id = ?
+      AND p.organization_id = ?
+      AND p.deleted_at IS NULL")
+
+(def ^:private sql:active-organization-team-project-grants
+  "SELECT g.id AS grant_id, g.team_id, g.role, g.status
+     FROM logos_project_team_grant AS g
+     JOIN team_profile_rel AS tpr
+       ON (tpr.team_id = g.team_id AND tpr.profile_id = ?)
+     JOIN team AS t ON (t.id = g.team_id)
+     JOIN profile AS pr ON (pr.id = tpr.profile_id)
+    WHERE g.project_id = ?
+      AND g.organization_id = ?
+      AND g.status = 'active'
+      AND t.deleted_at IS NULL
+      AND pr.deleted_at IS NULL
+    ORDER BY g.team_id, g.id")
+
+(defn- resolve-organization-team-grant
+  [cfg profile-id project-id organization-id]
+  (let [grants (db/exec! cfg [sql:active-organization-team-project-grants
+                              profile-id project-id organization-id])]
+    (when (seq grants)
+      ;; Team-to-Organization scope is owned by Nitrate. If it is unavailable,
+      ;; omits a Team, or returns a different scope, the grant is not effective.
+      (let [teams (try
+                    (nitrate/call cfg :get-teams-organizations
+                                  {::rpc/profile-id profile-id
+                                   :team-ids (mapv :team-id grants)})
+                    (catch Exception cause
+                      (l/warn :hint "unable to verify Team Project grant scope"
+                              :project-id project-id
+                              :cause cause)
+                      nil))
+            same-scope-team-ids
+            (into #{}
+                  (keep (fn [{:keys [id organization]}]
+                          (when (= organization-id (:id organization)) id)))
+                  teams)
+            eligible (->> grants
+                          (filter #(contains? same-scope-team-ids (:team-id %)))
+                          (map #(update % :role keyword)))
+            decision (logos.roles/resolve-role {:team-grants eligible})]
+        (when decision
+          (let [membership (try
+                             (nitrate/call cfg :get-organization-membership
+                                           {::rpc/profile-id profile-id
+                                            :profile-id profile-id
+                                            :organization-id organization-id})
+                             (catch Exception cause
+                               (l/warn :hint "unable to verify Team Project member"
+                                       :project-id project-id
+                                       :cause cause)
+                               nil))]
+            (when (:is-member membership)
+              ;; Provenance stays inside the server resolver. Public
+              ;; permission maps expose only established access booleans.
+              (select-keys decision [:role :source :team-id :grant-id]))))))))
+
 (defn get-project-for-file
   [cfg file-id]
   (db/exec-one! cfg [sql:get-project-for-file file-id]))
 
 (defn get-organization-project-permissions
   "Only an explicit project grant confers content access in an active Logos
-  organization. Neither its owner/member nor the legacy team is a fallback."
+  organization. Neither its owner/member nor the legacy team is a fallback.
+  Explicit Team grants remain behind their own opt-in flag until all query
+  routes use this resolver."
   [cfg profile-id {:keys [id organization-id]}]
   (when (and profile-id organization-id
+             (db/exec-one! cfg [sql:active-organization-project
+                                id organization-id])
              (contains? cf/flags :logos-organizations)
              (contains? cf/flags :logos-organization-projects)
              (= "active" (:status (db/get cfg :logos-organization
                                           {:id organization-id}))))
-    (when-let [{:keys [is-owner is-admin can-edit]}
-               (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
+    (if-let [{:keys [is-owner is-admin can-edit]}
+             (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
       {:type :membership
        :is-owner (boolean is-owner)
        :is-admin (boolean (or is-owner is-admin))
        :can-edit (boolean (or is-owner is-admin can-edit))
        :can-read true
-       :is-logged true})))
+       :is-logged true}
+      (when (and *enable-team-project-grants-for-tests*
+                 (contains? cf/flags :logos-project-team-grants))
+        (when-let [{:keys [role]}
+                   (resolve-organization-team-grant cfg profile-id id organization-id)]
+          {:type :membership
+           :is-owner false
+           :is-admin false
+           :can-edit (contains? (logos.roles/capabilities role) :content-edit)
+           :can-read (contains? (logos.roles/capabilities role) :content-read)
+           :is-logged true})))))
 
 (def ^:private sql:get-branch-for-working-file
   "SELECT id FROM logos_branch WHERE branch_file_id = ? AND NOT is_main")

@@ -1,0 +1,307 @@
+# Logos Project Authorization Route Inventory
+
+**Status:** Issue #150 source audit, 2026-12-19
+**Scope:** Current authorization routes and the bounded resolver integration.
+
+This inventory records the source paths found during the Issue #150 audit. The
+Organization Project surface remains disabled unless both
+`:logos-organizations` and `:logos-organization-projects` are enabled.
+
+## Current sources of authority
+
+| Scope or operation | Entry point and current helper | Current grant source | Revocation and gaps |
+|---|---|---|---|
+| Organization Project file read/edit | `backend/src/app/rpc/permissions.clj`: `get-file-read-permissions`, `get-file-content-permissions`, `get-organization-project-permissions` | Live Project in an active Organization plus a direct `project_profile_rel` grant; Team grant fallback is separately gated | The resolver checks Project lifecycle and re-reads grants. Team membership and Nitrate Organization scope are checked only on the gated Team path. |
+| Project metadata and project RPCs | `backend/src/app/rpc/commands/projects.clj`: `get-permissions`, `get-read-permissions`, `check-edition-permissions!` | Central permission helpers for Organization Projects; native file permission helper for standalone projects | Project lock serializes direct grant edits with protected writes. Listing SQL has a separate direct-grant filter. |
+| Direct grant administration | `backend/src/app/rpc/commands/projects.clj`: `get-logos-organization-project-grants`, `update-logos-organization-project-grant`, `delete-logos-organization-project-grant` | Project Owner/Admin flags in `project_profile_rel` | Writer locks the Project. Role representation is legacy boolean flags, not the approved fixed product-role registry. |
+| Project listings | `projects.clj`: `sql:projects`, `sql:all-projects`, `sql:organization-projects-for-profile` | Direct project relation; some native Team paths | SQL predicates duplicate authorization logic and do not resolve Team grants. |
+| File listings and recent/deleted/shared files | `backend/src/app/rpc/commands/files.clj`: `sql:team-shared-files`, `sql:library-using-files`, `sql:team-recent-files`, `sql:team-deleted-files` | Direct `project_profile_rel` checks plus Team route checks | Query-level filters need resolver-aware authorization before Team grants can be enabled. |
+| File search | `backend/src/app/rpc/commands/search.clj`: `sql:search-files` | Native Team/Project joins, then direct grant predicate for Organization Projects | Direct SQL path; no explicit Team Project grants. |
+| Comments | `backend/src/app/rpc/commands/comments.clj`: `get-comment-threads-sql`, `get-unread-all-comment-threads-by-team`, `get-unread-partial-comment-threads-by-team` | Direct `project_profile_rel` filter | Query-level filter must be reconciled with resolver before Team grants are enabled. |
+| Branch, Review, Handoff, Merge | `backend/src/app/rpc/commands/branches.clj`, `backend/src/app/rpc/commands/logos_branch_reviews.clj` | File permission checks, with write/merge rechecks and Project locks | These routes inherit the central helper for reads and edits, but role-specific workflow policy remains Issue #153. |
+| WebSocket file subscriptions | `backend/src/app/http/websocket.clj` and `backend/src/app/rpc/commands/files.clj` permission helpers | File read checks at subscribe and again for file-bearing messages | Rechecks stop delivery after grant revocation. Team subscriptions separately require native Team read access. |
+| File assets, previews, and thumbnails | `backend/src/app/http/assets.clj` and `backend/src/app/http/link_preview.clj` | `get-file-read-permissions`; private Org Project preview metadata is generic | S3 delivery for Org-scoped objects streams through the server and rechecks access before bytes; Team asset cases remain untested. |
+| Binary export | `backend/src/app/rpc/commands/binfile.clj` and `backend/src/app/http/assets.clj` | Central root/library authorization plus delivery-time source File checks | S3 export archives stream through the server and recheck source Files before bytes; Team-grant export remains unverified. |
+| Team shared assets and fonts | `backend/src/app/rpc/permissions.clj`: `has-team-asset-read-permissions?` and its callers | Checks active Organization Projects through the central resolver | Team-derived access is gated; font/asset route tests for Team grants have not run. |
+| Organization directory / administrative visibility | Organization RPCs and `get-organization-owner-permissions` | Organization Owner/Admin | Administrative content visibility is an explicit Issue #151 boundary; no Project Owner is inferred here. |
+
+## R2 route coverage gate
+
+`Yes (test-only)` means the central resolver path runs only when an isolated
+test fixture sets its dynamic test opt-in. The general flag parser accepts
+unknown `enable-*` names, so an unregistered runtime flag is not used as a
+security boundary. Test evidence below comes from isolated local services and
+does not represent production rollout.
+
+| Route | Resolver integrated | Direct grants | Team grants | Revocation validated | Passing negative evidence | Rollout |
+|---|---|---|---|---|---|---|
+| Project/File permission helpers and RPC checks | Yes, central helper | Yes | Yes (test-only) | Team grant revoke-vs-write and membership revoke-vs-write passed at File write boundary | Permission namespace: 10 / 47; HTTP namespace: 41 / 512 | Disabled |
+| Project listings | No; direct-grant SQL filters remain separate | Yes | No; Team-derived results fail closed | Team-only listing denial tested; direct viewer appears after explicit grant | HTTP test verifies `get-projects` and `get-all-projects` hide Team-only Project, then show direct viewer grant | Disabled |
+| File recent/shared/deleted/library listings | No; SQL filters remain separate | Yes | No; Team-derived results fail closed | Not route-tested for all listing variants | Team-only recent/shared/deleted/library listings remain outstanding | Disabled |
+| File search | Partial; SQL still uses direct grants | Yes | No; Team-only result omitted | Search denial for Team-only grant and visibility for direct viewer tested | HTTP namespace verifies File is absent from Team-only search and appears after direct Project Viewer grant | Disabled |
+| Comments and unread counts | Partial; SQL still uses direct grants | Yes | No; Team-only threads/counts omitted | Team-only denial and direct viewer thread visibility tested | HTTP namespace covers threads and unread-thread results; broader count variants remain outstanding | Disabled |
+| Team grant administration RPCs | Not applicable to content resolver; direct Project Owner/Admin check | N/A | Creates, lists, updates, and revokes explicit grants | Grant revoke-vs-write race passed | Full HTTP namespace: 41 tests / 512 assertions | Disabled |
+| Branch, Review, Handoff, Merge | Partial; file permission helpers use the resolver, workflow policy is separate | Yes | Yes (gated) | No Team-grant revoke-vs-merge test | No R2 route-level negative test run | Disabled |
+| WebSocket/editor subscriptions and delivery | File checks use central resolver; Team subscription also needs native Team access | Yes | Gated for Project-derived access | No real Team-grant session or delivery-revocation test | Existing permission unit coverage is mocked; Team-derived WebSocket behavior remains unverified | Disabled |
+| File assets, previews, thumbnails | Central read helper; private Org preview hides file name and thumbnail id | Yes | Test-only | Direct-grant checks at request and S3 stream boundaries; Team-grant asset races untested | Assets HTTP: 72 / 172; Org HTTP: 41 / 512; standalone link-preview: 16 / 45 | Disabled |
+| Team shared assets and fonts | Partial; helper checks Project grants, route adapters remain separate | Yes | Yes (gated through helper) | No real Team-grant revocation test | No R2 font/asset route negative test run | Disabled |
+| Binary export | Root and included libraries use central resolver; archive metadata binds source File ids | Yes | Test-only; explicit Team export untested | Direct Project grant revocation after export returns 404; S3 streams recheck sources before bytes | Export HTTP: 7 tests / 32 assertions, exit 0 | Disabled |
+| Standalone Penpot Projects | Native Penpot helpers, unchanged | Yes | No Logos Team grant | Existing native behavior covered by the passing compatibility test | `standalone-project-keeps-native-grants` passed | Existing native behavior |
+
+R4 fresh-JVM runs passed: role namespace 6 tests / 15 assertions; permission
+namespace 10 / 47; migration 0170 1 / 6; storage metadata 26 / 72; standalone
+link-preview compatibility 16 / 45; assets HTTP 72 / 172; Organization
+Project HTTP 41 / 512; and export HTTP 7 / 32. Logs use the
+`/tmp/logos-i150-r4-` prefix. The HTTP and migration runs used disposable
+PostgreSQL 18.7 on loopback port 5432 with tmpfs storage and isolated Valkey 9
+on port 6398. No production or shared database was used. The HTTP suite
+includes deleted-Project direct-grant revocation, unauthenticated private Org
+Project preview masking, and rejection of ownerless temporary objects.
+
+## R4 security qualification
+
+- `get-organization-project-permissions` first queries the persisted Project
+  by both Project ID and expected Organization ID and requires
+  `deleted_at IS NULL`. The check precedes both direct grants and the Team
+  fallback. Its direct-call tests cover deleted Projects and a mismatched
+  Organization ID; the real HTTP test confirms a soft-deleted Project revokes
+  direct Project and File reads.
+- Public link-preview behavior exposed names and thumbnail IDs for any active
+  File ID before R4. This was pre-existing baseline behavior and applied while
+  Team grants were disabled. The preview query now returns generic metadata
+  for Organization Project Files. Standalone File preview titles and images
+  remain covered by the 16-test compatibility namespace.
+- S3 asset redirects were signed for 24 hours 15 minutes by
+  `app.http.assets/default-signature-max-age`. Revoking access cannot invalidate
+  an already issued URL; it can remain usable until that signature expires.
+  New S3 delivery for Org-scoped objects and source-bound export archives uses
+  server-mediated streaming and repeats the authorization check immediately
+  before copying bytes. Public standalone asset redirects keep their existing
+  path. A transfer already in progress when access is revoked is not cut off.
+- New export archives carry source File IDs. Delivery rechecks each source;
+  a tempfile with no source list must have a stored matching owner, and missing
+  owner metadata fails closed. The storage schema validates source IDs as UUIDs.
+- `app.common.flags/parse` converts any `enable-*` name into a keyword, even if
+  the flag is not in the registry. Therefore the unregistered
+  `:logos-project-team-grants` flag alone was insufficient to keep runtime
+  access disabled. Production now also requires a dynamic, test-only opt-in
+  whose root value is false; only isolated test fixtures set it true.
+- Both one-shot revoke-versus-write tests ran under PostgreSQL's default
+  `READ COMMITTED` isolation. The suite does not set a different isolation
+  level. The results show the observed lock ordering in those cases; they do
+  not establish distributed atomicity with Nitrate or prove Merge races.
+
+## R3 execution details
+
+The canonical checkout stayed on `development` at baseline
+`0a57be9faa3ec0aa661f88cd1a7fea01d3b7acda`; the live remote matched at the
+start of this run. The HTTP test app used the disposable database
+`logos_i150_r3_20261219` on PostgreSQL 18.7, port 5546, and Valkey 9.2.2,
+logical database 1, port 6389. The PostgreSQL container used tmpfs and had no
+persistent data mount. The test-only Team-grant flag was added inside isolated
+fixture `with-redefs`; it is not registered or enabled for normal operation.
+The HTTP feature guard used port 34530 and explicitly asserted both database
+and Redis URIs.
+
+Commands were run from `backend/` with JDK 27 and this common disposable test
+environment (the credentials are local test-only values):
+
+```sh
+JAVA_HOME=/usr/lib/jvm/java-27-openjdk
+PATH=/usr/lib/jvm/java-27-openjdk/bin:$PATH
+PENPOT_TEST_DATABASE_DISPOSABLE=true
+PENPOT_TEST_DATABASE_URI=postgresql://127.0.0.1:5546/logos_i150_r3_20261219
+PENPOT_TEST_DATABASE_USERNAME=logos_test
+PENPOT_TEST_DATABASE_PASSWORD=logos_test_only
+PENPOT_TEST_REDIS_URI=redis://127.0.0.1:6389/1
+```
+
+The HTTP run also set `PENPOT_FLAGS=enable-backend-asserts`, the
+`PENPOT_P013BE_HTTP_ENABLE=1` disposable guard, expected database name
+`logos_i150_r3_20261219`, exact expected database and Redis URIs matching the
+values above, and `PENPOT_P013BE_HTTP_PORT=34530`. The export run set
+`PENPOT_ADMINS=p017a-admin@example.test`, its `PENPOT_P017A_HTTP_*` database
+and Redis values to the same isolated services, and port 34541.
+
+Test commands and authoritative logs:
+
+```text
+clojure -Sthreads 1 -M:dev:test --focus backend-tests.rpc-logos-project-roles-test
+  -> 6 tests / 15 assertions, exit 0
+  -> /tmp/logos-i150-r3-roles-test.txt
+clojure -Sthreads 1 -M:dev:test --focus backend-tests.rpc-organization-project-permissions-test
+  -> 8 tests / 45 assertions, exit 0
+  -> /tmp/logos-i150-r3-permissions-test.txt
+clojure -Sthreads 1 -M:dev:test --focus backend-tests.migrations-logos-project-team-grants-test
+  -> 1 test / 6 assertions, exit 0
+  -> /tmp/logos-i150-r3-migration-test.txt
+clojure -Sthreads 1 -M:dev:test --focus backend-tests.rpc-organization-project-http-test
+  -> 38 tests / 500 assertions, exit 0
+  -> /tmp/logos-i150-r3-http-final.txt
+clojure -Sthreads 1 -M:dev:test --focus backend-tests.rpc-binfile-export-http-test
+  -> 7 tests / 32 assertions, exit 0
+  -> /tmp/logos-i150-r3-export-final.txt
+```
+
+The two HTTP race tests each ran once. A dedicated PostgreSQL connection held a
+transaction-scoped File advisory lock while the real HTTP `update-file` request
+parked. The owner then committed either Project-Team grant revocation or Team
+membership removal in a separate transaction. Only after the revocation was
+visible did the holder commit and let the writer continue. Both writes then
+failed with not-found and the File revision stayed unchanged. This proves the
+observed lock ordering for those one-shot cases. The test did not query or
+record the transaction isolation level. It does not prove Merge or Nitrate
+move safety.
+
+The focused lint and format commands were attempted with `pnpm run lint:clj`
+and `pnpm run check-fmt:clj` from `backend/`; both exited 127 because `clj-kondo`
+and `cljfmt` are not installed in this execution environment. `git diff
+--check` passed. Formatting and lint therefore remain unverified.
+
+## Fixed role capabilities and precedence proposal
+
+The product contract removes `PRODUCT_DESIGNER`, keeps UX/UI Designer and UX
+Researcher, and requires explicit capability boundaries. It does not approve
+the full content-capability map or an ordering between simultaneous Team
+roles. The values below are the current fail-closed implementation proposal,
+not a final product hierarchy. Project Owner authority is direct-person only;
+Organization Owner/Admin are governance roles and are outside this Project
+grant selector.
+
+| Role | Current fixed capabilities | Team priority | Review, Handoff, Main, and Merge boundary |
+|---|---|---:|---|
+| Project Owner | Project manage, content read/edit | Direct grant only; direct role wins over any Team role | Project policy controls Merge, exceptions, and separate Main-edit grants; no generic Main or Merge bit |
+| Head of Design | Content read only | 1 (proposal) | No inherent review approval, Handoff acknowledgement, Main edit, Merge, or bypass; policy may grant specified workflow authority |
+| UX/UI Designer | Content read/edit, request Design Review | 2 (proposal) | Review request is distinct from review approval; no inherent Handoff acknowledgement, Main edit, or Merge |
+| Developer | Content read/edit | 3 (proposal) | May acknowledge only an assigned Handoff under workflow policy; no inherent Main edit or Merge |
+| UX Researcher | Content read | 4 (proposal) | No edit, Review/Handoff decision, Main edit, or Merge capability in the current map |
+| Project Viewer | Content read | 5 (proposal) | No edit, Review/Handoff decision, Main edit, or Merge capability in the current map |
+| Organization Owner/Admin | Not in the Project grant registry | Not ranked | Governance visibility and any bypass remain separate policy decisions; role name alone grants no Project Merge or Main-edit capability |
+
+Selection examples (proposed precedence only):
+
+| Active grants | Selected role | Effective permissions |
+|---|---|---|
+| Head of Design + UX/UI Designer | Head of Design | Read only; no edit or review-request permission is unioned in |
+| UX/UI Designer + Developer | UX/UI Designer | Read, edit, and request Design Review |
+| Developer + UX Researcher | Developer | Read and edit |
+| Same role granted by two Teams | That role from the lexically smaller Team UUID | Only that role's fixed capabilities |
+| Direct Project Viewer + Team UX/UI Designer | Direct Project Viewer | Read only; direct grant takes precedence |
+| Direct grant removed while Head + UX/UI Team grants remain | Head of Design | Read only under the proposed order |
+| Direct grant removed and no valid Team grant remains | None | Deny |
+
+No generic role grants Merge or Main edit. Project policy and explicit Main
+grants govern those operations. Direct Main access bypasses Branch Review and
+Handoff stages but still requires activity tracking.
+Keep Team-derived access disabled until the role order and any open capability
+choices receive approval and the route coverage gate below is satisfied.
+
+## Schema observations
+
+- `project_profile_rel` stores native booleans `is_owner`, `is_admin`, and
+  `can_edit` (`0003-add-project-tables.sql`). Existing direct grant APIs use
+  these flags.
+- `team_project_profile_rel` stores a user-specific Team/Project relation and
+  `is_pinned` (`0028-add-team-project-profile-rel-table.sql`). Its key was
+  changed to a surrogate ID while retaining uniqueness on
+  `(team_id, project_id, profile_id)` (`0091-mod-team-project-profile-rel-table.sql`).
+  This relation currently represents personal pin state; it is not an access
+  grant and must not be treated as one without an explicit new grant field and
+  validated grant-writing path.
+- `project.team_id` is the native owning Team. Organization-to-Team membership
+  is resolved through Nitrate, not a local `team.organization_id` column.
+- The pre-change migration chain ends at `0169-add-logos-merge-result-snapshot.sql`.
+  Migration `0170-add-logos-project-team-grants.sql` is registered and was
+  validated against isolated PostgreSQL 15.20; the HTTP test app also applied
+  it against isolated PostgreSQL 18.7.
+
+## Resolver integration boundary
+
+The central file permission helper is the first enforcement point. It now
+checks that the Project is live and still belongs to the supplied Organization.
+Query-level SQL in project/file listings, search, and comments still uses
+direct grants. Those routes must use a proven effective-role projection before
+Team-derived results can be enabled. Binary export now checks each included
+File through the central resolver and binds the temporary archive to those
+source ids for delivery-time authorization. Native standalone Project checks must keep their existing
+Penpot path. Organization membership and native Team membership alone must
+not create a Project grant. Organization Owner/Admin visibility, direct Main
+editing, workflow policy, and user-facing administration remain outside this
+Issue #150 increment.
+
+## Test coverage found
+
+- `backend/test/backend_tests/rpc_organization_project_permissions_test.clj`
+  covers standalone native compatibility, denial without a direct grant,
+  direct collaborator access, inactive Organization denial, and WebSocket
+  revocation checks.
+- `backend/test/backend_tests/rpc_organization_project_http_test.clj` covers
+  the real Organization Project grant API boundary, Team grant create/list/
+  update/revoke, denial after revoke, direct-grant precedence, Team fallback
+  inside the isolated fixture, deleted-Project denial, private preview masking,
+  and ownerless-tempfile denial. R4 passed 41 tests / 512 assertions.
+- `rpc_logos_cf4_team_revocation_test.clj`,
+  `rpc_logos_cf6_team_revocation_test.clj`, and
+  `rpc_logos_cf7_team_revocation_test.clj` cover native Team revocation races.
+- rpc_logos_project_roles_test.clj covers direct precedence, Team fallback,
+  deterministic selection, invalid/revoked grants, unsupported roles, and
+  the UX Researcher capability boundary.
+- `rpc_organization_project_permissions_test.clj` covers same-scope Team
+  access only with its test opt-in, runtime-flag denial, direct Organization
+  mismatch, direct precedence, deleted-Project denial, inactive-member denial,
+  Nitrate scope/membership failures, revoked-role denial, and read-only UX
+  Researcher behavior. R4 passed 10 tests / 47 assertions.
+- `migrations_logos_project_team_grants_test.clj` passed 1 test / 6 assertions
+  on an isolated disposable PostgreSQL 15.20 schema; R3 reran it on PostgreSQL
+  18.7 with the same result.
+- Real File-write races now cover Team grant revocation and Team membership
+  revocation. Nitrate Team move/detach and grant-revocation-vs-Merge are not
+  proven as concurrent operations. Team-grant WebSocket delivery, remaining
+  file-list variants, Team-grant export, and preview/font/asset route coverage
+  remain outstanding.
+
+## Issue #150 implementation state
+
+- backend/src/app/rpc/logos_project_roles.clj defines Project Owner as a
+  direct-person role and the Team roles head-of-design, ux-ui-designer,
+  developer, ux-researcher, and project-viewer. Organization Owner/Admin
+  roles are outside this registry. PRODUCT_DESIGNER is rejected. Generic
+  roles do not carry Merge or Main-edit capabilities.
+- The multiple-Team order is an engineering proposal:
+  Head of Design > UX/UI Designer > Developer > UX Researcher > Project
+  Viewer. The approved product contract requires determinism but does not
+  order roles. CTO review is required before enabling Team-derived
+  authorization.
+- backend/src/app/migrations/sql/0170-add-logos-project-team-grants.sql adds
+  a separate role-bearing grant table. It does not reuse the personal pin
+  relation. The table stores Organization, Project, Team, role, status,
+  grantor, modifier, revoker, and timestamps; it enforces Project/Organization
+  scope, fixed roles, one active Team grant per Project, and revocation state.
+  It has no backfill.
+- Rollback is additive: leave the new table in place, keep the Team-grant gate
+  and Organization Project flags off, and retain grant rows for review. Do not
+  drop the table in a live rollback. A database restore is only needed if the
+  migration itself corrupts schema state; no production migration was run.
+- backend/src/app/rpc/commands/projects.clj adds Project Owner/Admin-only
+  Team grant listing, upsert, and revoke operations. Grant creation checks the
+  Project and Team in the database and checks the Team's Organization through
+  Nitrate. The RPC schemas reject client permission flags.
+- backend/src/app/rpc/permissions.clj reads only active grants for active
+  local Team memberships and active Nitrate Organization membership, checks
+  current Team Organization scope through Nitrate, applies direct-grant
+  precedence, and returns only the established access booleans. Organization
+  membership alone still grants no Project access. Provenance stays inside
+  the server path.
+- Team membership revocation in teams.clj locks Projects with an active Team
+  grant, serializing it against protected Project writes. Nitrate Team moves
+  and detaches lock affected Projects and reject scope changes while active
+  grants remain.
+- The Team-grant resolver needs both the `:logos-project-team-grants` keyword
+  and `*enable-team-project-grants-for-tests*`, which defaults to false and
+  cannot be set through runtime configuration. Isolated permission and HTTP
+  fixtures alone set this dynamic test opt-in. Keep it false in production;
+  route coverage and multiple-Team role precedence still need approval.
+
+## Audit conclusion
+
+R4 qualified the bounded foundation: direct-grant Project lifecycle and Organization scope checks, private preview masking, owner-bound legacy tempfiles, source-bound export authorization, and S3 streaming for Org-scoped assets and archives. The fresh test suites and Clojure lint/format checks passed. Team-derived query results remain deliberately unavailable outside isolated fixtures. Nitrate move/detach and Merge races, Team-grant export, real Team-grant WebSocket delivery, and several asset/listing routes remain unverified. The S3 behavior of an already issued URL remains outside server revocation control until its 24-hour-15-minute signature expires. Keep Team-derived access disabled and retain the proposed role precedence as unapproved pending CTO review.
