@@ -20,7 +20,7 @@ You are working on the GitHub project `penpot/penpot`, a monorepo.
 - Before a repo-wide pnpm version update → `mem:workflow/updating-pnpm` (workspace layout, `scripts/sync-pnpm-version` flow, the stamp-missing-field and ignored-builds gotchas, verification steps)
 - Before a Node version update → `mem:workflow/updating-node` (the six pin sites in `.nvmrc`, the devenv and image Dockerfiles and the plugins-deploy workflows, the DHI tag gotcha, what to verify)
 - Before bumping a non-JS dependency pinned in `docker/images/` (JDK, ImageMagick) → `mem:workflow/docker-images`
-- **Never `git push`, force-push, or modify `git origin`** (or any other remote). The user pushes from their own shell; if a push is required, say so and wait. Never amend a commit that the user has already pushed unless explicitly asked.
+- **Single-branch publication policy:** all work is performed directly on the shared `development` branch. Do not create or use task/agent/feature branches or PRs for routine work. Coordinate overlapping edits, commit scoped and tested changes on `development`, and push only `development` after fetching and reconciling the latest remote state. Never force-push, rewrite published history, or discard another contributor's changes. Follow the active single-branch workflow in `docs/engineering/LOGOS_DUAL_AGENT_DEVELOPMENT_WORKFLOW.md`.
 - **Never edit `CHANGES.md` by hand.** The changelog is generated from GitHub milestones during the release process; update it only via `mem:workflow/updating-changelog` (the `update-changelog` skill flow) or on explicit user request.
 - You have access to the GitHub CLI `gh` or corresponding MCP tools.
 - Issues are also managed on Taiga. Read issues using the `read_taiga_issue` tool.
