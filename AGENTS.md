@@ -2,23 +2,17 @@
 
 ## HARD RULES (always apply — no exceptions)
 
-- **LOGOS-GOV-001 — assigned-branch publication policy.** Follow
-  [LOGOS Dual-Agent Development Workflow](docs/engineering/LOGOS_DUAL_AGENT_DEVELOPMENT_WORKFLOW.md).
-  The canonical remote is `https://github.com/navidrezadoost/Logos.git`.
-  Deepseek owns `$HOME/Documents/Github/deepseek-logos` on `deepseek_develop`;
-  GapGPT owns `$HOME/Documents/Github/gapgpt-logos` on `gap_gpt_develop`.
-  `development` is the accepted integration branch; `main` is legacy.
-  Within an explicitly PO-authorized assignment, agents may fetch, merge
-  accepted `origin/development`, resolve conflicts, test, commit, normally push
-  **only their assigned branch**, and create/update the assigned PR targeting
-  `development`. No repeated approval is required for those routine operations.
-  Never push directly to `development`, `main`, or another agent's branch;
-  never force-push (including force-with-lease), rewrite published history,
-  change remote URLs/authentication, delete persistent branches, self-approve,
-  or merge your own PR. The PO or an authorized non-author integrator merges
-  after independent review and applicable checks. Use regular merge commits;
-  preserve agent branches. Synchronize before work, before PR submission, and
-  after accepted integrations at safe checkpoints; preserve active work.
+- **LOGOS-GOV-002 — single shared development branch.** All Logos work is done
+  directly on the sole active branch `development`. Do not create, checkout,
+  push, or use agent/task/feature/integration branches. Do not use PRs for
+  routine development. Coordinate overlapping edits on the shared worktree,
+  commit scoped and tested changes directly to `development`, and push only
+  `development` after checking the latest remote SHA. Never force-push,
+  amend published commits, reset shared history, or discard another
+  contributor's work. `main` and historical refs are preservation-only.
+  Follow `docs/engineering/LOGOS_DUAL_AGENT_DEVELOPMENT_WORKFLOW.md`, whose
+  active version 2.0.0 supersedes all former dual-agent branch instructions.
+  PO approval of this policy is recorded in the document.
 - **Verify the workspace at session start/restart.** Use `pwd -P` only to check
   a wrong inherited directory; do not inspect files or Git there. Initialize
   or explicitly enter your assigned clone, verify its identity, branch and
