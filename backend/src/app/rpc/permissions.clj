@@ -227,6 +227,153 @@
               ;; permission maps expose only established access booleans.
               (select-keys decision [:role :source :team-id :grant-id]))))))))
 
+(def ^:private sql:organization-project-authorization-context
+  "SELECT p.id, p.organization_id,
+          ppr.is_owner, ppr.is_admin, ppr.can_edit
+     FROM project AS p
+     JOIN logos_organization AS o ON o.id = p.organization_id
+     LEFT JOIN project_profile_rel AS ppr
+       ON (ppr.project_id = p.id AND ppr.profile_id = ?)
+    WHERE p.id = ANY(?::uuid[])
+      AND p.deleted_at IS NULL
+      AND o.status = 'active'")
+
+(def ^:private sql:organization-project-team-grants-for-profile
+  "SELECT g.id AS grant_id, g.project_id, g.organization_id,
+          g.team_id, g.role, g.status
+     FROM logos_project_team_grant AS g
+     JOIN project AS p
+       ON (p.id = g.project_id
+           AND p.organization_id = g.organization_id)
+     JOIN logos_organization AS o
+       ON (o.id = p.organization_id AND o.status = 'active')
+     JOIN team_profile_rel AS tpr
+       ON (tpr.team_id = g.team_id AND tpr.profile_id = ?)
+     JOIN team AS t ON (t.id = g.team_id AND t.deleted_at IS NULL)
+     JOIN profile AS pr ON (pr.id = tpr.profile_id AND pr.deleted_at IS NULL)
+    WHERE g.project_id = ANY(?::uuid[])
+      AND g.status = 'active'
+      AND p.deleted_at IS NULL
+    ORDER BY g.project_id, g.team_id, g.id")
+
+(defn- direct-project-permissions
+  [{:keys [is-owner is-admin can-edit]}]
+  {:type :membership
+   :is-owner (boolean is-owner)
+   :is-admin (boolean (or is-owner is-admin))
+   :can-edit (boolean (or is-owner is-admin can-edit))
+   :can-read true
+   :is-logged true})
+
+(defn- team-project-permissions
+  [role]
+  {:type :membership
+   :is-owner false
+   :is-admin false
+   :can-edit (contains? (logos.roles/capabilities role) :content-edit)
+   :can-read (contains? (logos.roles/capabilities role) :content-read)
+   :is-logged true})
+
+(defn- get-in-scope-team-ids
+  [cfg profile-id team-ids]
+  (->> team-ids
+       (partition-all 100)
+       (mapcat (fn [batch]
+                 (try
+                   (nitrate/call cfg :get-teams-organizations
+                                 {::rpc/profile-id profile-id
+                                  :team-ids (vec batch)})
+                   (catch Exception cause
+                     (l/warn :hint "unable to verify bulk Team Project scope"
+                             :team-count (count batch)
+                             :cause cause)
+                     []))))
+       (keep (fn [{:keys [id organization]}]
+               (when (some? (:id organization))
+                 [id (:id organization)])))
+       (into {})))
+
+(defn- get-active-organization-membership-ids
+  [cfg profile-id organization-ids]
+  (into #{}
+        (keep (fn [organization-id]
+                (try
+                  (when (:is-member
+                         (nitrate/call cfg :get-organization-membership
+                                       {::rpc/profile-id profile-id
+                                        :profile-id profile-id
+                                        :organization-id organization-id}))
+                    organization-id)
+                  (catch Exception cause
+                    (l/warn :hint "unable to verify bulk Project organization membership"
+                            :organization-id organization-id
+                            :cause cause)
+                    nil))))
+        organization-ids))
+
+(defn get-organization-project-permissions-bulk
+  "Return current read permissions for candidate Organization Project IDs.
+
+  PostgreSQL reloads lifecycle, Organization state, direct grants, Team grants
+  and local Team membership in bulk. Nitrate validates Team scope in batches
+  of at most 100 Teams and Organization membership once per distinct candidate
+  Organization. Direct grants take precedence, and Team role selection uses
+  the same fixed resolver as the single-Project path. No result is cached.
+  Callers must keep candidate rows internal and shape only returned IDs."
+  [cfg profile-id project-ids]
+  (let [project-ids (into [] (distinct) project-ids)]
+    (if (or (empty? project-ids)
+            (nil? profile-id)
+            (not (contains? cf/flags :logos-organizations))
+            (not (contains? cf/flags :logos-organization-projects)))
+      {}
+      (db/run! cfg (fn [{:keys [::db/conn] :as cfg}]
+                     (let [id-array (db/create-array conn "uuid" project-ids)
+                           projects (db/exec! conn [sql:organization-project-authorization-context
+                                                    profile-id id-array])
+                           direct (into {}
+                                        (keep (fn [{:keys [id is-owner is-admin can-edit]}]
+                                                (when (some? is-owner)
+                                                  [id (direct-project-permissions
+                                                       {:is-owner is-owner
+                                                        :is-admin is-admin
+                                                        :can-edit can-edit})])))
+                                        projects)
+                           candidate-ids (into #{} (map :id) projects)
+                           grants (if (and *enable-team-project-grants-for-tests*
+                                           (contains? cf/flags :logos-project-team-grants)
+                                           (seq candidate-ids))
+                                    (db/exec! conn
+                                              [sql:organization-project-team-grants-for-profile
+                                               profile-id
+                                               (db/create-array conn "uuid" candidate-ids)])
+                                    [])
+                           grants (remove #(contains? direct (:project-id %)) grants)
+                           team-scopes (get-in-scope-team-ids
+                                        cfg profile-id (into #{} (map :team-id) grants))
+                           scoped-grants (filter (fn [{:keys [team-id organization-id]}]
+                                                   (= organization-id (get team-scopes team-id)))
+                                                 grants)
+                           member-organization-ids
+                           (get-active-organization-membership-ids
+                            cfg profile-id (into #{} (map :organization-id) scoped-grants))
+                           team-permissions
+                           (reduce-kv
+                            (fn [result project-id project-grants]
+                              (let [organization-id (:organization-id (first project-grants))]
+                                (if-not (contains? member-organization-ids organization-id)
+                                  result
+                                  (if-let [{:keys [role]}
+                                           (logos.roles/resolve-role
+                                            {:team-grants (map #(update % :role keyword)
+                                                               project-grants)})]
+                                    (assoc result project-id
+                                           (team-project-permissions role))
+                                    result))))
+                            {}
+                            (group-by :project-id scoped-grants))]
+                       (merge direct team-permissions)))))))
+
 (defn get-project-for-file
   [cfg file-id]
   (db/exec-one! cfg [sql:get-project-for-file file-id]))

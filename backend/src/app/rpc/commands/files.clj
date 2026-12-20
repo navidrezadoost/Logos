@@ -286,6 +286,62 @@
                 :hint "not found"))
     perms))
 
+(def ^:private sql:team-projects-for-discovery
+  "SELECT p.id, p.organization_id
+     FROM project AS p
+    WHERE p.team_id = ?
+      AND (p.deleted_at IS NULL OR (? AND p.deleted_at > ?))")
+
+(defn- get-team-discoverable-project-ids
+  [cfg profile-id team-id include-deleted?]
+  (let [projects (db/exec! cfg [sql:team-projects-for-discovery
+                                team-id include-deleted? (ct/now)])
+        organization-project-ids
+        (into [] (comp (filter :organization-id) (map :id)) projects)
+        authorized
+        (perms/get-organization-project-permissions-bulk
+         cfg profile-id organization-project-ids)]
+    (into #{}
+          (keep (fn [{:keys [id organization-id]}]
+                  (when (or (nil? organization-id)
+                            (contains? authorized id))
+                    id)))
+          projects)))
+
+(def ^:private sql:library-file-authorization-context
+  "SELECT f.id,
+          p.id AS project_id,
+          p.organization_id,
+          EXISTS (SELECT 1 FROM team_profile_rel AS tpr
+                   WHERE tpr.team_id = p.team_id AND tpr.profile_id = ?) AS native_team_member
+     FROM file AS f
+     JOIN project AS p ON p.id = f.project_id
+    WHERE f.id = ANY(?::uuid[])
+      AND f.deleted_at IS NULL
+      AND p.deleted_at IS NULL")
+
+(defn- get-authorized-library-file-ids
+  [cfg profile-id file-ids]
+  (let [file-ids (into #{} file-ids)]
+    (if (empty? file-ids)
+      #{}
+      (db/run! cfg
+               (fn [{:keys [::db/conn]}]
+                 (let [rows (db/exec! conn [sql:library-file-authorization-context
+                                            profile-id
+                                            (db/create-array conn "uuid" file-ids)])
+                       project-ids (into [] (comp (filter :organization-id)
+                                                  (map :project-id)) rows)
+                       allowed (perms/get-organization-project-permissions-bulk
+                                cfg profile-id project-ids)]
+                   (into #{}
+                         (keep (fn [{:keys [id project-id organization-id native-team-member]}]
+                                 (when (if organization-id
+                                         (contains? allowed project-id)
+                                         native-team-member)
+                                   id)))
+                         rows)))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; QUERY COMMANDS
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -792,25 +848,30 @@
       AND f.deleted_at IS NULL
       AND p.deleted_at IS NULL
       AND p.team_id = ?
-      AND (p.organization_id IS NULL OR
-           (EXISTS (SELECT 1 FROM logos_organization AS o
-                     WHERE o.id = p.organization_id AND o.status = 'active')
-            AND EXISTS (SELECT 1 FROM project_profile_rel AS ppr
-                         WHERE ppr.project_id = p.id AND ppr.profile_id = ?)))
+      AND p.id = ANY(?::uuid[])
     ORDER BY f.modified_at DESC")
 
 (defn- get-team-shared-files
   [{:keys [::db/conn] :as cfg} {:keys [team-id profile-id]}]
   (teams/check-read-permissions! cfg profile-id team-id)
 
-  (let [process-row
+  (let [project-ids (get-team-discoverable-project-ids
+                     cfg profile-id team-id false)
+        rows (db/exec! conn [sql:team-shared-files
+                             team-id (db/create-array conn "uuid" project-ids)])
+        authorized-library-ids
+        (get-authorized-library-file-ids
+         cfg profile-id (mapcat #(db/decode-pgarray (:library-file-ids %) #{}) rows))
+        process-row
         (fn [{:keys [id library-file-ids]}]
           ;; One shared file that fails to load (for example, a migration
           ;; error on old data) must not break the whole list; skip it
           ;; and report it with its id.
           (try
             (let [file (get-file-with-summary cfg id)]
-              (assoc file :library-file-ids (db/decode-pgarray library-file-ids #{})))
+              (assoc file :library-file-ids
+                     (into #{} (filter authorized-library-ids)
+                           (db/decode-pgarray library-file-ids #{}))))
             (catch Exception cause
               (l/error :hint "unable to load shared file"
                        :file-id (str id)
@@ -818,11 +879,8 @@
                        :cause cause)
               nil)))
 
-        xform
-        (keep process-row)]
-
-    (->> (db/plan conn [sql:team-shared-files team-id profile-id] {:fetch-size 1})
-         (transduce xform conj #{}))))
+        xform (keep process-row)]
+    (into #{} xform rows)))
 
 (def ^:private schema:get-team-shared-files
   [:map {:title "get-team-shared-files"}
@@ -942,13 +1000,18 @@
   [cfg {:keys [::rpc/profile-id file-id]}]
   (bfc/check-file-exists cfg file-id)
   (check-read-permissions! cfg profile-id file-id)
-  (bfc/get-file-libraries cfg file-id))
+  (let [libraries (bfc/get-file-libraries cfg file-id)
+        authorized (get-authorized-library-file-ids
+                    cfg profile-id (map :id libraries))]
+    (filterv #(contains? authorized (:id %)) libraries)))
 
 ;; --- COMMAND QUERY: Files that use this File library
 
 (def ^:private sql:library-using-files
   "SELECT f.id,
-          f.name
+          f.name,
+          p.id AS project_id,
+          p.organization_id
      FROM file_library_rel AS flr
      JOIN file AS f ON (f.id = flr.file_id)
     JOIN project AS p ON p.id = f.project_id
@@ -957,12 +1020,25 @@
       AND (p.organization_id IS NULL OR
            (EXISTS (SELECT 1 FROM logos_organization AS o
                      WHERE o.id = p.organization_id AND o.status = 'active')
-            AND EXISTS (SELECT 1 FROM project_profile_rel AS ppr
-                         WHERE ppr.project_id = p.id AND ppr.profile_id = ?)))")
+            AND (EXISTS (SELECT 1 FROM project_profile_rel AS ppr
+                          WHERE ppr.project_id = p.id AND ppr.profile_id = ?)
+                 OR EXISTS (SELECT 1 FROM logos_project_team_grant AS g
+                              JOIN team_profile_rel AS tpr
+                                ON (tpr.team_id = g.team_id AND tpr.profile_id = ?)
+                             WHERE g.project_id = p.id
+                               AND g.organization_id = p.organization_id
+                               AND g.status = 'active'))))")
 
 (defn get-library-file-references
   [conn profile-id file-id]
-  (db/exec! conn [sql:library-using-files file-id profile-id]))
+  (let [rows (db/exec! conn [sql:library-using-files file-id profile-id profile-id])
+        project-ids (into [] (comp (filter :project-id) (map :project-id)) rows)
+        allowed (perms/get-organization-project-permissions-bulk
+                 conn profile-id project-ids)]
+    (->> rows
+         (filter #(or (nil? (:organization-id %))
+                      (contains? allowed (:project-id %))))
+         (mapv #(dissoc % :project-id :organization-id)))))
 
 (def ^:private schema:get-library-file-references
   [:map {:title "get-library-file-references"}
@@ -998,13 +1074,9 @@
                                           and ft.revn = f.revn
                                           and ft.deleted_at is null)
       where p.team_id = ?
+        and p.id = ANY(?::uuid[])
         and p.deleted_at is null
         and f.deleted_at is null
-        and (p.organization_id is null or
-             (exists (select 1 from logos_organization as o
-                       where o.id = p.organization_id and o.status = 'active')
-              and exists (select 1 from project_profile_rel as ppr
-                           where ppr.project_id = p.id and ppr.profile_id = ?)))
      window w as (partition by f.project_id order by f.modified_at desc)
       order by f.modified_at desc
    )
@@ -1012,7 +1084,10 @@
 
 (defn get-team-recent-files
   [conn profile-id team-id]
-  (db/exec! conn [sql:team-recent-files team-id profile-id]))
+  (let [project-ids (get-team-discoverable-project-ids
+                     conn profile-id team-id false)]
+    (db/exec! conn [sql:team-recent-files
+                    team-id (db/create-array conn "uuid" project-ids)])))
 
 (def ^:private schema:get-team-recent-files
   [:map {:title "get-team-recent-files"}
@@ -1046,14 +1121,10 @@
       INNER JOIN project AS p ON (p.id = f.project_id)
        LEFT JOIN file_thumbnail AS ft on (ft.file_id = f.id
                                           AND ft.revn = f.revn)
-      WHERE p.team_id = ?
+       WHERE p.team_id = ?
+        AND p.id = ANY(?::uuid[])
         AND (p.deleted_at > ?::timestamptz OR
              f.deleted_at > ?::timestamptz)
-        AND (p.organization_id IS NULL OR
-             (EXISTS (SELECT 1 FROM logos_organization AS o
-                       WHERE o.id = p.organization_id AND o.status = 'active')
-              AND EXISTS (SELECT 1 FROM project_profile_rel AS ppr
-                           WHERE ppr.project_id = p.id AND ppr.profile_id = ?)))
      WINDOW w AS (PARTITION BY f.project_id
                       ORDER BY f.modified_at DESC)
       ORDER BY f.modified_at DESC
@@ -1062,8 +1133,11 @@
 
 (defn get-team-deleted-files
   [conn profile-id team-id]
-  (let [now (ct/now)]
-    (db/exec! conn [sql:team-deleted-files team-id now now profile-id])))
+  (let [now (ct/now)
+        project-ids (get-team-discoverable-project-ids
+                     conn profile-id team-id true)]
+    (db/exec! conn [sql:team-deleted-files team-id
+                    (db/create-array conn "uuid" project-ids) now now])))
 
 (def ^:private schema:get-team-deleted-files
   [:map {:title "get-team-deleted-files"}

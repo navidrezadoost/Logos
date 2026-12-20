@@ -12,12 +12,12 @@ Organization Project surface remains disabled unless both
 | Scope or operation | Entry point and current helper | Current grant source | Revocation and gaps |
 |---|---|---|---|
 | Organization Project file read/edit | `backend/src/app/rpc/permissions.clj`: `get-file-read-permissions`, `get-file-content-permissions`, `get-organization-project-permissions` | Live Project in an active Organization plus a direct `project_profile_rel` grant; Team grant fallback is separately gated | The resolver checks Project lifecycle and re-reads grants. Team membership and Nitrate Organization scope are checked only on the gated Team path. |
-| Project metadata and project RPCs | `backend/src/app/rpc/commands/projects.clj`: `get-permissions`, `get-read-permissions`, `check-edition-permissions!` | Central permission helpers for Organization Projects; native file permission helper for standalone projects | Project lock serializes direct grant edits with protected writes. Listing SQL has a separate direct-grant filter. |
+| Project metadata and project RPCs | `backend/src/app/rpc/commands/projects.clj`: `get-permissions`, `get-read-permissions`, `check-edition-permissions!` | Central permission helpers for Organization Projects; native file permission helper for standalone projects | Project lock serializes direct grant edits with protected writes. Project listings now filter candidates through the shared bulk adapter. |
 | Direct grant administration | `backend/src/app/rpc/commands/projects.clj`: `get-logos-organization-project-grants`, `update-logos-organization-project-grant`, `delete-logos-organization-project-grant` | Project Owner/Admin flags in `project_profile_rel` | Writer locks the Project. Role representation is legacy boolean flags, not the approved fixed product-role registry. |
 | Project listings | `projects.clj`: `sql:projects`, `sql:all-projects`, `sql:organization-projects-for-profile` | Direct project relation; some native Team paths | SQL predicates duplicate authorization logic and do not resolve Team grants. |
-| File listings and recent/deleted/shared files | `backend/src/app/rpc/commands/files.clj`: `sql:team-shared-files`, `sql:library-using-files`, `sql:team-recent-files`, `sql:team-deleted-files` | Direct `project_profile_rel` checks plus Team route checks | Query-level filters need resolver-aware authorization before Team grants can be enabled. |
-| File search | `backend/src/app/rpc/commands/search.clj`: `sql:search-files` | Native Team/Project joins, then direct grant predicate for Organization Projects | Direct SQL path; no explicit Team Project grants. |
-| Comments | `backend/src/app/rpc/commands/comments.clj`: `get-comment-threads-sql`, `get-unread-all-comment-threads-by-team`, `get-unread-partial-comment-threads-by-team` | Direct `project_profile_rel` filter | Query-level filter must be reconciled with resolver before Team grants are enabled. |
+| File listings and recent/deleted/shared files | `backend/src/app/rpc/commands/files.clj`: `sql:team-shared-files`, `sql:library-using-files`, `sql:team-recent-files`, `sql:team-deleted-files` | Bulk effective-read adapter filters candidate Projects and linked library files before shaping | Cross-Project linked-library access has code-level filtering but needs a dedicated HTTP case. |
+| File search | `backend/src/app/rpc/commands/search.clj`: `sql:search-files` | Candidate query includes active Team grants; bulk adapter authorizes before shaping results | Team and direct grant paths have positive HTTP coverage. |
+| Comments | `backend/src/app/rpc/commands/comments.clj`: `get-comment-threads-sql`, unread Team queries | File thread reads use central permissions; unread rows are bulk-filtered by effective Project read | Positive Team grant HTTP coverage now includes thread and unread results. |
 | Branch, Review, Handoff, Merge | `backend/src/app/rpc/commands/branches.clj`, `backend/src/app/rpc/commands/logos_branch_reviews.clj` | File permission checks, with write/merge rechecks and Project locks | These routes inherit the central helper for reads and edits, but role-specific workflow policy remains Issue #153. |
 | WebSocket file subscriptions | `backend/src/app/http/websocket.clj` and `backend/src/app/rpc/commands/files.clj` permission helpers | File read checks at subscribe and again for file-bearing messages | Rechecks stop delivery after grant revocation. Team subscriptions separately require native Team read access. |
 | File assets, previews, and thumbnails | `backend/src/app/http/assets.clj` and `backend/src/app/http/link_preview.clj` | `get-file-read-permissions`; private Org Project preview metadata is generic | S3 delivery for Org-scoped objects streams through the server and rechecks access before bytes; Team asset cases remain untested. |
@@ -196,6 +196,84 @@ Handoff stages but still requires activity tracking.
 Keep Team-derived access disabled until the role order and any open capability
 choices receive approval and the route coverage gate below is satisfied.
 
+### Role selection decision matrix
+
+The hierarchy below is a deterministic technical proposal, not an approved
+product ranking. The pure resolver tests cover role selection and capability
+non-union. Integration-level membership, Organization scope, and revocation
+checks remain separate and are not proven by these unit tests.
+
+| Case | Effective role and source | Fixed capabilities | Removal or revocation result | Design edit | Main edit / Merge |
+|---|---|---|---|---|---|
+| Head of Design + UX/UI Designer Teams | Head of Design, from the matching Team with the stable Team ID tie-break | Content read | Removing Head grant selects UX/UI Designer while its grant and membership remain valid | No | Explicit grants/policy only |
+| UX/UI Designer + Developer Teams | UX/UI Designer, from its Team | Content read/edit, request Design Review | Removing UX/UI grant selects Developer while valid | Yes | Explicit grants/policy only |
+| Developer + UX Researcher Teams | Developer, from its Team | Content read/edit | Removing Developer grant selects UX Researcher while valid | Yes | Explicit grants/policy only |
+| Project Viewer + UX/UI Designer Teams | UX/UI Designer, from its Team | Content read/edit, request Design Review | Removing UX/UI grant selects Project Viewer while valid | Yes | Explicit grants/policy only |
+| Same role from multiple Teams | That role, from the lexically smallest Team ID | Capabilities of that role only | Removing the selected grant chooses the next valid same-role Team; removing membership or all grants denies this source | Role-dependent | Explicit grants/policy only |
+| Direct Project Viewer + Team UX/UI Designer | Direct Project Viewer | Content read | Removing direct grant falls back to the highest valid Team role | No | Explicit grants/policy only |
+| Direct grant removed | Highest-ranked active and in-scope Team grant; no fallback to Organization membership | Capabilities of the selected role only | No valid Team grant means deny | Role-dependent | Explicit grants/policy only |
+| Highest-ranked Team grant revoked | Next active, in-scope Team grant | Capabilities of the newly selected role only | No remaining valid Team grant means deny | Role-dependent | Explicit grants/policy only |
+| Team membership removed | No grant from that Team; another eligible Team grant may still apply | Recomputed from remaining grants | Must deny the removed Team as soon as the authorization boundary observes the change | Role-dependent | Explicit grants/policy only |
+| Team Organization scope changes | No grant from a Team outside the Project Organization | None from the out-of-scope Team | Resolver must fail closed after Nitrate reports the changed scope | No access from that Team | Explicit grants/policy only |
+
+The tests do not establish Nitrate move/detach race safety or authorization
+after a live WebSocket subscription. Cross-Project linked-library filtering
+also needs a dedicated HTTP case.
+
+### Bulk discovery adapter equivalence contract
+
+The discovery adapter accepts Project IDs already returned by a
+bounded backend query and returns a server-side map of authorized Project
+IDs to the same established permission shape used by the central resolver. It
+reloads each candidate's live Project and active Organization state from
+PostgreSQL. It reads direct grants and active Team grants with active local
+Team membership in bulk. Any direct grant wins before Team resolution. For
+Team candidates, one batched Nitrate lookup validates Team-to-Organization
+scope; active Organization membership is checked once per distinct
+Organization that has an in-scope candidate grant. Nitrate failure, missing
+Team data, deleted Projects, inactive Organizations, missing membership or
+revoked grants produce no Team-derived access. No result is cached.
+
+Team roles will use `app.rpc.logos-project-roles/resolve-role` and its existing
+fixed role registry. The adapter will not derive capabilities in SQL or merge
+capabilities from multiple grants. Candidate rows remain internal to the
+Backend, and each route must filter them before shaping names, IDs, counts,
+thumbnails, comments or library relations for its response. Standalone
+Projects keep their existing native Team and share-link checks. The
+test-only Team-grant opt-in remains required; runtime configuration alone
+cannot activate this path.
+
+## R6 qualification progress (2026-12-20)
+
+This update records the shared bulk effective-read adapter and route changes
+completed in R6. Team grants remain behind the test-only opt-in; production
+runtime activation is still disabled. `PARTIAL` means a route family still
+needs its full negative, compatibility, lifecycle, or concurrency matrix.
+
+| Route / function | Required authority | Direct grant | Team grant | Revocation boundary | Negative test evidence | Compatibility | Status |
+|---|---|---|---|---|---|---|---|
+| `projects/get-projects`, `get-all-projects`, `get-logos-organization-projects` | Effective Project read role | Shared bulk adapter | Active direct and Team grants resolve using the same role registry | Fresh query-time read | HTTP suite covers Team grant visibility, direct viewer precedence, and standalone paths | Native standalone list paths retained | PARTIAL |
+| `files/get-team-recent-files`, `get-team-deleted-files`, `get-team-shared-files`, `get-library-file-references`, `get-file-libraries` | Effective read role for each returned File and referenced library | Candidate Project IDs pass through shared bulk adapter | Active direct and Team grants resolve before File and relation shaping | Fresh query-time read | HTTP suite covers recent/shared/deleted visibility and revocation; linked-library cross-Project case remains untested | Standalone routes retain native permission checks | PARTIAL |
+| `search/search-files` | Effective read role and native Team search scope | Shared bulk adapter after active direct/Team candidate query | Active Team grants can contribute candidates and are checked before shaping | Fresh query-time read | HTTP suite covers Team grant visibility and direct viewer visibility | Standalone Team search retains native Team rules | PARTIAL |
+| `comments/get-comment-threads`, `get-comment-thread`, `get-comments`, `get-unread-comment-threads`, `get-profiles-for-file-comments` | Effective read/comment permission plus share-link page scope where supplied | Central resolver for File calls; shared bulk adapter for unread Team rows | Team grants are resolved before thread results/counts are returned | Fresh query-time read | HTTP suite covers positive Team thread/unread results and cross-scope/revocation denial | Share-link page filtering and standalone checks retained | PARTIAL |
+| `comments/create-comment-thread`, `create-comment`, updates and deletes | Effective comment/edit authority and native comment policy | Central File/comment permission checks | Team-derived writes not qualified end-to-end | Mutation-time helper; concurrent Team revoke behavior unverified | No Team-grant write matrix or revoke race evidence | Existing standalone comment rules retained | PARTIAL |
+| `binfile/export-binfile` and linked-library authorization | Read access to root and every included library | Central resolver; R4 archive download recheck evidence | Team-grant export not exercised | At export creation and archive download for source-bound archives | R4 direct revocation and unreadable-library tests; no Team-grant/multi-Project matrix | Standalone export path retained | PARTIAL |
+| `websocket/:subscribe-file` and file-bearing delivery | Effective read role for each subscription and delivered File | Central resolver and existing recheck paths | No real Team-grant session and delivery-revocation test | Message delivery recheck needs real WebSocket qualification | Existing tests cover direct/native revocation; Team-derived delivery remains unproven | Native Team subscriptions remain separately scoped | PARTIAL |
+| `http.assets` object, thumbnail, media and font routes | Effective read role bound to the source File or authorized Team asset scope | Request and protected stream checks covered by R4 | Team-derived route matrix not run | Request and immediately before protected stream bytes; signed URL expiry limitation remains | R4 direct/anonymous tests; no full Team-grant asset and revoke matrix | Public and standalone paths retain their native behavior | PARTIAL |
+| File write versus Team grant or membership revocation | Effective edit role at the Project serialization boundary | Existing direct path retained | R4 one-shot PostgreSQL races passed; no R5 repeat | Project row lock and fresh permission check | R4 grant and membership write races only | Native write and Branch behavior retained | PARTIAL |
+| Merge versus Team grant revocation | Existing Merge authority plus a fresh effective authorization check | Existing Merge path | Not tested with Team grant revocation | Merge mutation boundary not established for this race | No real revoke-versus-Merge result | Native Branch/Merge flow must remain unchanged | BLOCKED |
+| Nitrate Team move/detach versus Project grant | Current Team-to-Organization scope | Not applicable | Resolver validates current Nitrate scope; distributed race is unresolved | Cross-system atomic boundary is not established | No controlled concurrent Nitrate integration result | No claim of distributed atomicity | BLOCKED |
+| Migration 0170 upgrade, concurrent grants and restore | Schema and grant-state integrity | R4 isolated migration test passed | R4 isolated migration test passed | PostgreSQL constraints and grant writer locks; restore not demonstrated | R4 migration test only; no R5 latest-schema/restore run | Additive migration; no production database touched | PARTIAL |
+
+In R6, `backend-tests.rpc-organization-project-http-test` passed 41 tests and
+524 assertions, `backend-tests.rpc-organization-project-permissions-test`
+passed 10 tests and 47 assertions, and `backend-tests.rpc-logos-project-roles-test`
+passed 9 tests and 36 assertions on JDK 27 with disposable isolated PostgreSQL
+18.7 and Valkey 9.2.2. Broader concurrency, WebSocket, and export matrices
+were not run. `cljfmt` passed across backend
+source and test files, and `clj-kondo` passed on all changed production source
+files with zero warnings or errors.
+
 ## Schema observations
 
 - `project_profile_rel` stores native booleans `is_owner`, `is_admin`, and
@@ -219,9 +297,9 @@ choices receive approval and the route coverage gate below is satisfied.
 
 The central file permission helper is the first enforcement point. It now
 checks that the Project is live and still belongs to the supplied Organization.
-Query-level SQL in project/file listings, search, and comments still uses
-direct grants. Those routes must use a proven effective-role projection before
-Team-derived results can be enabled. Binary export now checks each included
+Project listings, Team File lists, search, and unread Team comments now use a
+shared bulk effective-read projection before Team-derived results can be
+returned. Binary export now checks each included
 File through the central resolver and binds the temporary archive to those
 source ids for delivery-time authorization. Native standalone Project checks must keep their existing
 Penpot path. Organization membership and native Team membership alone must

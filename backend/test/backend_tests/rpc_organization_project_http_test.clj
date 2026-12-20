@@ -2186,25 +2186,43 @@
       (t/is (= 200 (:status thread))
             "the directly granted Project owner can create a comment thread")
 
-      ;; These discovery queries still use direct-grant SQL filters. Until a
-      ;; batched Nitrate-aware adapter is in place, a Team grant must not make
-      ;; a Project appear in an unqualified listing or search result.
-      (t/is (not-any? #(= project-id (:id %))
-                      (:data (rpc client (:cookie member) "get-projects"
-                                  {:team-id team-id})))
-            "Team-only Project access is not exposed by the legacy Team list")
-      (t/is (not-any? #(= project-id (:id %))
-                      (:data (rpc client (:cookie member) "get-all-projects" {})))
-            "Team-only Project access is not exposed by the global list")
-      (t/is (empty? (:data (rpc client (:cookie member) "search-files"
-                                {:team-id team-id :search-term "c-team-grant-file"})))
-            "Team-only Project access is not exposed by the legacy search")
-      (t/is (empty? (:data (rpc client (:cookie member) "get-comment-threads"
-                                {:file-id file-id})))
-            "Team-only Project access is not exposed by the legacy thread query")
-      (t/is (empty? (:data (rpc client (:cookie member) "get-unread-comment-threads"
-                                {:team-id team-id})))
-            "Team-only Project access is not exposed in unread thread results")
+      (t/is (some #(= project-id (:id %))
+                  (:data (rpc client (:cookie member) "get-projects"
+                              {:team-id team-id})))
+            "an effective Team grant exposes the Project in its Team list")
+      (t/is (some #(= project-id (:id %))
+                  (:data (rpc client (:cookie member) "get-all-projects" {})))
+            "an effective Team grant exposes the Project in the global list")
+      (t/is (some #(= file-id (:id %))
+                  (:data (rpc client (:cookie member) "get-team-recent-files"
+                              {:team-id team-id})))
+            "an effective Team grant exposes recent Files")
+      (t/is (= 200 (:status (rpc client (:cookie owner) "set-file-shared"
+                                 {:id file-id :is-shared true})))
+            "the Project owner can mark the File as shared")
+      (t/is (some #(= file-id (:id %))
+                  (:data (rpc client (:cookie member) "get-team-shared-files"
+                              {:team-id team-id})))
+            "an effective Team grant exposes shared Files")
+      (db-exec-one! "UPDATE file SET deleted_at = now() + interval '1 day' WHERE id = ?"
+                    (->uuid file-id))
+      (t/is (some #(= file-id (:id %))
+                  (:data (rpc client (:cookie member) "get-team-deleted-files"
+                              {:team-id team-id})))
+            "an effective Team grant exposes recoverable deleted Files")
+      (db-exec-one! "UPDATE file SET deleted_at = NULL WHERE id = ?" (->uuid file-id))
+      (t/is (some #(= file-id (:id %))
+                  (:data (rpc client (:cookie member) "search-files"
+                              {:team-id team-id :search-term "c-team-grant-file"})))
+            "an effective Team grant exposes matching Files in search")
+      (t/is (some #(= (get-in thread [:data :id]) (:id %))
+                  (:data (rpc client (:cookie member) "get-comment-threads"
+                              {:file-id file-id})))
+            "an effective Team grant exposes the Project's comment threads")
+      (t/is (some #(= (get-in thread [:data :id]) (:id %))
+                  (:data (rpc client (:cookie member) "get-unread-comment-threads"
+                              {:team-id team-id})))
+            "an effective Team grant exposes unread comment threads")
 
       (t/is (not-found? (rpc client (:cookie stranger) "get-file"
                              {:id file-id}))
@@ -2280,7 +2298,13 @@
         (t/is (= "invalid-team-organization-scope"
                  (get-in cross-scope [:data :code])))
         (t/is (= "developer" (:role (active-grant)))
-              "a failed cross-Organization update leaves the grant unchanged"))
+              "a failed cross-Organization update leaves the grant unchanged")
+        (t/is (not-found? (rpc client (:cookie member) "get-file" {:id file-id}))
+              "a Team moved to another Organization loses effective access")
+        (t/is (not-any? #(= project-id (:id %))
+                        (:data (rpc client (:cookie member) "get-projects"
+                                    {:team-id team-id})))
+              "a cross-Organization Team grant is absent from Project discovery"))
 
       (reset! team-organization (->uuid org-id))
       (let [forged (rpc client (:cookie owner)
@@ -2310,7 +2334,32 @@
             "revocation keeps the historical grant row")
       (t/is (not-found? (rpc client (:cookie member) "get-file"
                              {:id file-id}))
-            "revocation blocks later file reads"))))
+            "revocation blocks later file reads")
+      (t/is (not-any? #(= project-id (:id %))
+                      (:data (rpc client (:cookie member) "get-projects"
+                                  {:team-id team-id})))
+            "revocation removes the Project from Team discovery")
+      (t/is (empty? (:data (rpc client (:cookie member) "search-files"
+                                {:team-id team-id :search-term "c-team-grant-file"})))
+            "revocation removes matching Files from search")
+      (t/is (not-any? #(= file-id (:id %))
+                      (:data (rpc client (:cookie member) "get-team-recent-files"
+                                  {:team-id team-id})))
+            "revocation removes recent Files")
+      (t/is (not-any? #(= file-id (:id %))
+                      (:data (rpc client (:cookie member) "get-team-shared-files"
+                                  {:team-id team-id})))
+            "revocation removes shared Files")
+      (db-exec-one! "UPDATE file SET deleted_at = now() + interval '1 day' WHERE id = ?"
+                    (->uuid file-id))
+      (t/is (not-any? #(= file-id (:id %))
+                      (:data (rpc client (:cookie member) "get-team-deleted-files"
+                                  {:team-id team-id})))
+            "revocation removes deleted Files")
+      (db-exec-one! "UPDATE file SET deleted_at = NULL WHERE id = ?" (->uuid file-id))
+      (t/is (empty? (:data (rpc client (:cookie member) "get-unread-comment-threads"
+                                {:team-id team-id})))
+            "revocation removes unread comment threads"))))
 
 (t/deftest team-grant-revocation-wins-before-a-parked-file-write
   (let [client (http-client)

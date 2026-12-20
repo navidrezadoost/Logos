@@ -38,6 +38,39 @@
              (roles/resolve-role {:direct-grant nil
                                   :team-grants [team-grant]})))))
 
+(t/deftest approved-contract-role-decision-matrix
+  (let [grant (fn [role team-id]
+                {:role role :status "active" :team-id team-id})
+        role-of (fn [grants]
+                  (:role (roles/resolve-role {:team-grants grants})))]
+    (t/is (= :head-of-design
+             (role-of [(grant :ux-ui-designer "team-a")
+                       (grant :head-of-design "team-z")])))
+    (t/is (= :ux-ui-designer
+             (role-of [(grant :developer "team-a")
+                       (grant :ux-ui-designer "team-b")])))
+    (t/is (= :developer
+             (role-of [(grant :ux-researcher "team-a")
+                       (grant :developer "team-b")])))
+    (t/is (= :ux-ui-designer
+             (role-of [(grant :project-viewer "team-a")
+                       (grant :ux-ui-designer "team-b")])))))
+
+(t/deftest lower-direct-role-wins-and-team-revocation-reselects
+  (let [grant  (fn [role team-id]
+                 {:role role :status "active" :team-id team-id})
+        viewer (grant :project-viewer "team-direct")
+        design (grant :ux-ui-designer "team-design")
+        head   (grant :head-of-design "team-head")]
+    (t/is (= :project-viewer
+             (:role (roles/resolve-role {:direct-grant
+                                         (assoc viewer :team-id nil)
+                                         :team-grants [head]}))))
+    (t/is (= :head-of-design
+             (:role (roles/resolve-role {:team-grants [design head]}))))
+    (t/is (= :ux-ui-designer
+             (:role (roles/resolve-role {:team-grants [design]}))))))
+
 (t/deftest revoked-inactive-and-malformed-grants-are-ignored
   (let [invalid [{:role :developer :status "revoked" :team-id "team-a"}
                  {:role :developer :status "suspended" :team-id "team-b"}
@@ -61,3 +94,19 @@
   (t/is (= #{:content-read} (roles/capabilities :ux-researcher)))
   (t/is (not (contains? (roles/capabilities :ux-researcher) :merge)))
   (t/is (not (contains? (roles/capabilities :ux-researcher) :main-edit))))
+
+(t/deftest team-roles-have-only-their-fixed-content-and-review-capabilities
+  (t/is (= #{:content-read}
+           (roles/capabilities :head-of-design)))
+  (t/is (= #{:content-read :content-edit :review-request}
+           (roles/capabilities :ux-ui-designer)))
+  (t/is (= #{:content-read :content-edit}
+           (roles/capabilities :developer)))
+  (t/is (= #{:content-read}
+           (roles/capabilities :project-viewer)))
+  (doseq [role [:head-of-design :ux-ui-designer :developer
+                :ux-researcher :project-viewer]]
+    (t/is (not (contains? (roles/capabilities role) :merge))
+          (str role " does not grant Merge"))
+    (t/is (not (contains? (roles/capabilities role) :main-edit))
+          (str role " does not grant Main editing"))))

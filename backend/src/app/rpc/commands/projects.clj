@@ -96,6 +96,17 @@
 (def check-read-permissions!
   (perms/make-check-fn has-read-permissions?))
 
+(defn- filter-project-rows-by-effective-read
+  [cfg profile-id rows]
+  (let [rows          (vec rows)
+        organization-project-ids
+        (into [] (comp (filter :organization-id) (map :id)) rows)
+        permissions (perms/get-organization-project-permissions-bulk
+                     cfg profile-id organization-project-ids)]
+    (filterv #(or (nil? (:organization-id %))
+                  (contains? permissions (:id %)))
+             rows)))
+
 ;; --- PROJECT EDIT AUTHORIZATION LEASE
 ;;
 ;; P0-018B1-CF7-F2. `create-file` decides edit authority through
@@ -162,15 +173,14 @@
       AND t.deleted_at is null
       AND (p.organization_id IS NULL OR
            (EXISTS (SELECT 1 FROM logos_organization AS o
-                     WHERE o.id = p.organization_id AND o.status = 'active')
-            AND EXISTS (SELECT 1 FROM project_profile_rel AS pgrant
-                         WHERE pgrant.project_id = p.id
-                           AND pgrant.profile_id = ?)))
+                     WHERE o.id = p.organization_id AND o.status = 'active')))
     ORDER BY p.modified_at DESC")
 
 (defn get-projects
   [conn profile-id team-id]
-  (db/exec! conn [sql:projects profile-id team-id profile-id]))
+  (filter-project-rows-by-effective-read
+   conn profile-id
+   (db/exec! conn [sql:projects profile-id team-id])))
 
 (def ^:private schema:get-projects
   [:map {:title "get-projects"}
@@ -218,14 +228,15 @@
         OR (p.organization_id IS NOT NULL
             AND EXISTS (SELECT 1 FROM logos_organization AS o
                          WHERE o.id = p.organization_id AND o.status = 'active')
-            AND EXISTS (SELECT 1 FROM project_profile_rel AS ppr
-                         WHERE ppr.project_id = p.id
-                           AND ppr.profile_id = ?)))
+            ))
     ORDER BY team_name, p.name")
 
 (defn get-all-projects
   [conn profile-id]
-  (db/exec! conn [sql:all-projects profile-id profile-id profile-id]))
+  (filter-project-rows-by-effective-read
+   conn profile-id
+   (db/exec! conn [sql:all-projects
+                   profile-id profile-id])))
 
 ;; --- QUERY: Get project
 
@@ -354,7 +365,6 @@
 (def ^:private sql:organization-projects-for-profile
   "SELECT p.id, p.name, p.organization_id, p.team_id, p.modified_at,
           o.name AS organization_name,
-          ppr.is_owner, ppr.is_admin, ppr.can_edit,
           (SELECT count(*) FROM file AS f
             WHERE f.project_id = p.id
               AND f.deleted_at IS NULL
@@ -363,8 +373,6 @@
                                  AND NOT lb.is_main)) AS file_count
      FROM project AS p
      JOIN logos_organization AS o ON (o.id = p.organization_id)
-     JOIN project_profile_rel AS ppr
-       ON (ppr.project_id = p.id AND ppr.profile_id = ?)
     WHERE o.status = 'active'
       AND p.deleted_at IS NULL
     ORDER BY p.modified_at DESC, p.id")
@@ -386,7 +394,7 @@
   [:map {:title "get-logos-organization-projects" :closed true}])
 
 (defn- organization-project-row->summary
-  [row]
+  [row permissions]
   {:id                (:id row)
    :name              (:name row)
    :organization-id   (:organization-id row)
@@ -394,9 +402,9 @@
    :team-id           (:team-id row)
    :modified-at       (:modified-at row)
    :file-count        (:file-count row)
-   :is-owner          (boolean (:is-owner row))
-   :is-admin          (boolean (or (:is-owner row) (:is-admin row)))
-   :can-edit          (boolean (or (:is-owner row) (:is-admin row) (:can-edit row)))})
+   :is-owner          (boolean (:is-owner permissions))
+   :is-admin          (boolean (:is-admin permissions))
+   :can-edit          (boolean (:can-edit permissions))})
 
 (sv/defmethod ::get-logos-organization-projects
   "List the Organization Projects the authenticated profile can reach through
@@ -408,8 +416,15 @@
   [cfg {:keys [::rpc/profile-id]}]
   (assert-organization-projects-enabled)
   (db/run! cfg (fn [{:keys [::db/conn]}]
-                 (->> (db/exec! conn [sql:organization-projects-for-profile profile-id])
-                      (mapv organization-project-row->summary)))))
+                 (let [rows (db/exec! conn [sql:organization-projects-for-profile])
+                       permissions
+                       (perms/get-organization-project-permissions-bulk
+                        conn profile-id (map :id rows))]
+                   (into []
+                         (keep (fn [row]
+                                 (when-let [effective (get permissions (:id row))]
+                                   (organization-project-row->summary row effective))))
+                         rows)))))
 
 ;; --- QUERY: Get Logos Organization Project Grants
 

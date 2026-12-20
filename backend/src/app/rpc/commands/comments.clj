@@ -28,6 +28,7 @@
    [app.rpc.commands.profile :as profile]
    [app.rpc.commands.teams :as teams]
    [app.rpc.doc :as-alias doc]
+   [app.rpc.permissions :as perms]
    [app.rpc.quotes :as quotes]
    [app.rpc.retry :as rtry]
    [app.util.pointer-map :as pmap]
@@ -264,6 +265,7 @@
            pf.email AS owner_email,
            pf.photo_id AS owner_photo_id,
            p.team_id AS team_id,
+           p.organization_id AS organization_id,
            f.name AS file_name,
            f.project_id AS project_id,
            first_value(c.content) OVER w AS content,
@@ -283,11 +285,8 @@
      WHERE f.deleted_at IS NULL
        AND p.deleted_at IS NULL
        AND (p.organization_id IS NULL OR
-            (EXISTS (SELECT 1 FROM logos_organization AS o
-                      WHERE o.id = p.organization_id AND o.status = 'active')
-             AND EXISTS (SELECT 1 FROM project_profile_rel AS pgrant
-                          WHERE pgrant.project_id = p.id
-                            AND pgrant.profile_id = ?)))
+            EXISTS (SELECT 1 FROM logos_organization AS o
+                     WHERE o.id = p.organization_id AND o.status = 'active'))
        %1
     WINDOW w AS (PARTITION BY c.thread_id ORDER BY c.created_at ASC)"
    where))
@@ -297,7 +296,7 @@
 
 (defn- get-comment-threads
   [conn profile-id file-id]
-  (->> (db/exec! conn [sql:comment-threads-by-file-id profile-id profile-id file-id])
+  (->> (db/exec! conn [sql:comment-threads-by-file-id profile-id file-id])
        (into [] xf-decode-row)))
 
 ;; --- COMMAND: Get Unread Comment Threads
@@ -322,10 +321,15 @@
                     (profile/decode-row))
         notify  (or (-> profile :props :notifications :dashboard-comments) :all)
         result  (case notify
-                  :all     (db/exec! cfg [sql:unread-all-comment-threads-by-team profile-id profile-id team-id])
-                  :partial (db/exec! cfg [sql:unread-partial-comment-threads-by-team profile-id profile-id team-id profile-id profile-id])
-                  [])]
-    (into [] xf-decode-row result)))
+                  :all     (db/exec! cfg [sql:unread-all-comment-threads-by-team profile-id team-id])
+                  :partial (db/exec! cfg [sql:unread-partial-comment-threads-by-team profile-id team-id profile-id profile-id])
+                  [])
+        threads (into [] xf-decode-row result)
+        project-ids (into [] (comp (filter :project-id) (map :project-id)) threads)
+        allowed (perms/get-organization-project-permissions-bulk
+                 cfg profile-id project-ids)]
+    (filterv #(or (nil? (:organization-id %))
+                  (contains? allowed (:project-id %))) threads)))
 
 (def ^:private
   schema:get-unread-comment-threads
@@ -357,7 +361,7 @@
   [cfg {:keys [::rpc/profile-id file-id id share-id] :as params}]
   (db/run! cfg (fn [{:keys [::db/conn] :as cfg}]
                  (let [perms  (files/check-comment-permissions! cfg profile-id file-id share-id)
-                       thread (some-> (db/exec-one! conn [sql:get-comment-thread profile-id profile-id file-id id])
+                       thread (some-> (db/exec-one! conn [sql:get-comment-thread profile-id file-id id])
                                       (decode-row))]
                    (when thread
                      (check-page-scope perms (:page-id thread)))
