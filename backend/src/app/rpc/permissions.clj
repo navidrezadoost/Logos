@@ -453,6 +453,22 @@
         (get-organization-project-permissions cfg profile-id project)
         (bfc/get-file-permissions cfg profile-id file-id)))))
 
+(defn get-main-merge-permissions
+  "Return edit permissions that are valid for an approved Main merge.
+
+  Organization Projects require a direct Project grant. Team-derived content
+  access is intentionally insufficient until a separate Merge capability and
+  delegation policy are approved. Standalone Projects keep native behavior."
+  [cfg profile-id file-id]
+  (when-let [project (get-project-for-file cfg file-id)]
+    (if (:organization-id project)
+      (let [perms (get-organization-project-permissions cfg profile-id project)]
+        (when (and (db/exec-one! cfg [sql:get-direct-project-role
+                                      (:id project) profile-id])
+                   (:can-edit perms))
+          perms))
+      (get-file-content-permissions cfg profile-id file-id))))
+
 (defn get-file-read-permissions
   ([cfg profile-id file-id]
    (when (branch-access-enabled? cfg file-id)

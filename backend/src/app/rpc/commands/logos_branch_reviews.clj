@@ -397,7 +397,7 @@
    (and (some? profile-id)
         (= "approved" (:status review))
         (empty? blockers)
-        (files/has-edit-permissions? cfg profile-id (:target-file-id review)))))
+        (files/has-main-merge-permissions? cfg profile-id (:target-file-id review)))))
 
 (defn- review->summary
   ([cfg conn review] (review->summary cfg conn review nil))
@@ -1085,7 +1085,7 @@
 
         ;; The executor needs current edit authority on the protected Main.
         ;; For an Organization Project that is the explicit Project grant.
-        (check-edit! cfg profile-id (:target-file-id review))
+        (files/check-main-merge-permissions! cfg profile-id (:target-file-id review))
 
         (when (nil? (:reviewer-id review))
           (review-failure! :review-reviewer-missing
@@ -1121,7 +1121,7 @@
           ;; too, because the Team cleanup revokes those grants and serializes
           ;; on the same Project row.
           (logos/lock-merge-project-row! cfg conn (:target-file-id review))
-          (check-edit! cfg profile-id (:target-file-id review))
+          (files/check-main-merge-permissions! cfg profile-id (:target-file-id review))
           (when-not (manager? cfg (:reviewer-id review) (:file-id review))
             (review-failure! :review-reviewer-ineligible
                              "the reviewer no longer holds review authority"))

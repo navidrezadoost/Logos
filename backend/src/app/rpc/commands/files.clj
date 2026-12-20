@@ -86,6 +86,9 @@
 (def has-edit-permissions?
   (perms/make-edition-predicate-fn perms/get-file-content-permissions))
 
+(def has-main-merge-permissions?
+  (perms/make-edition-predicate-fn perms/get-main-merge-permissions))
+
 (def has-read-permissions?
   (perms/make-read-predicate-fn perms/get-file-read-permissions))
 
@@ -94,6 +97,9 @@
 
 (def check-edition-permissions!
   (perms/make-check-fn has-edit-permissions?))
+
+(def check-main-merge-permissions!
+  (perms/make-check-fn has-main-merge-permissions?))
 
 (def check-read-permissions!
   (perms/make-check-fn has-read-permissions?))

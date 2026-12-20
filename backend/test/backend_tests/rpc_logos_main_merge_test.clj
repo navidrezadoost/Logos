@@ -14,10 +14,13 @@
    [app.binfile.common :as bfc]
    [app.common.features :as cfeat]
    [app.common.uuid :as uuid]
+   [app.config :as cf]
    [app.db :as db]
    [app.msgbus :as mbus]
+   [app.nitrate :as nitrate]
    [app.rpc :as-alias rpc]
    [app.rpc.commands.logos-branches :as logos]
+   [app.rpc.permissions :as permissions]
    [backend-tests.helpers :as th]
    [clojure.test :as t]))
 
@@ -84,6 +87,29 @@
   [project-id profile-id]
   (exec-one! "DELETE FROM project_profile_rel
                WHERE project_id = ? AND profile_id = ?" project-id profile-id))
+
+(defn- add-team-member!
+  [team-id profile-id]
+  (exec-one! "INSERT INTO team_profile_rel
+                 (team_id, profile_id, is_owner, is_admin, can_edit)
+              VALUES (?, ?, false, false, true)"
+             team-id profile-id))
+
+(defn- grant-team-project!
+  [organization-id project-id team-id role]
+  (exec-one! "INSERT INTO logos_project_team_grant
+                 (organization_id, project_id, team_id, role)
+              VALUES (?, ?, ?, ?)"
+             organization-id project-id team-id role))
+
+(defn- set-team-project-status!
+  [project-id team-id status]
+  (exec-one! "UPDATE logos_project_team_grant
+                 SET status = ?, revoked_at = CASE WHEN ? = 'revoked'
+                                                   THEN now()
+                                                   ELSE NULL END
+               WHERE project_id = ? AND team_id = ?"
+             status status project-id team-id))
 
 (defn- create-org-project!
   [owner]
@@ -344,6 +370,119 @@
                                          {::th/type :get-logos-branch-review
                                           ::rpc/profile-id (:id reviewer)
                                           :review-id (:id review)})))))))
+
+(t/deftest team-content-edit-does-not-authorize-main-merge
+  (let [{:keys [owner org project team-id file branch] :as fx} (fixture)
+        team-member (th/create-profile* 3 {:is-active true})
+        page-id     (default-page-id (:id file))
+        _           (add-team-member! team-id (:id team-member))
+        _           (rename-page! owner (:branch-file-id branch) page-id "team")
+        review      (approved-review! fx)
+        before      {:main  (main-file-snapshot (:id file))
+                     :ledger (count (ledger-rows))
+                     :review (review-row (:id review))}]
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-teams-organizations
+                      (mapv (fn [id] {:id id :organization {:id (:id org)}})
+                            (:team-ids params))
+                      :get-organization-membership
+                      {:is-member true :organization-id (:id org)}
+                      nil))]
+      (binding [permissions/*enable-team-project-grants-for-tests* true]
+        (doseq [role ["ux-ui-designer" "developer" "head-of-design"
+                      "ux-researcher" "project-viewer"]]
+          (grant-team-project! (:id org) (:id project) team-id role)
+          (let [summary (th/command! {::th/type :get-logos-branch-review
+                                      ::rpc/profile-id (:id team-member)
+                                      :review-id (:id review)})
+                denied  (execute-merge! team-member (:id review)
+                                        (:generation review))]
+            (t/is (false? (get-in summary [:result :can-execute?]))
+                  (str role " must not advertise Main Merge"))
+            (t/is (= :not-found (:type (ex-data (:error denied))))
+                  (str role " must not execute Main Merge"))
+            (t/is (= before {:main (main-file-snapshot (:id file))
+                             :ledger (count (ledger-rows))
+                             :review (review-row (:id review))})
+                  (str role " denial must leave Main and merge state unchanged"))
+            (exec-one! "DELETE FROM logos_project_team_grant
+                         WHERE project_id = ? AND team_id = ?"
+                       (:id project) team-id)))))))
+
+(t/deftest inactive-or-out-of-scope-team-grant-does-not-authorize-main-merge
+  (let [{:keys [owner org project team-id file branch] :as fx} (fixture)
+        team-member (th/create-profile* 3 {:is-active true})
+        page-id     (default-page-id (:id file))
+        scope-id    (atom (:id org))
+        _           (add-team-member! team-id (:id team-member))
+        _           (rename-page! owner (:branch-file-id branch) page-id "team")
+        review      (approved-review! fx)]
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-teams-organizations
+                      (mapv (fn [id] {:id id :organization {:id @scope-id}})
+                            (:team-ids params))
+                      :get-organization-membership
+                      {:is-member true :organization-id @scope-id}
+                      nil))]
+      (binding [permissions/*enable-team-project-grants-for-tests* true]
+        (doseq [[label status] [["suspended" "suspended"]
+                                ["revoked" "revoked"]
+                                ["missing" nil]
+                                ["out-of-scope" "active"]]]
+          (grant-team-project! (:id org) (:id project) team-id "developer")
+          (if (= "out-of-scope" label)
+            (reset! scope-id (uuid/next))
+            (reset! scope-id (:id org)))
+          (cond
+            (= "missing" label)
+            (exec-one! "DELETE FROM logos_project_team_grant
+                         WHERE project_id = ? AND team_id = ?"
+                       (:id project) team-id)
+
+            (not= status "active")
+            (set-team-project-status! (:id project) team-id status))
+          (let [denied (execute-merge! team-member (:id review)
+                                       (:generation review))]
+            (t/is (= :not-found (:type (ex-data (:error denied))))
+                  (str label " Team grant must not authorize Main Merge")))
+          (exec-one! "DELETE FROM logos_project_team_grant
+                       WHERE project_id = ? AND team_id = ?"
+                     (:id project) team-id))))))
+
+(t/deftest direct-grant-removal-does-not-fall-back-to-team-merge-authority
+  (let [{:keys [owner org project team-id file branch] :as fx} (fixture)
+        editor      (th/create-profile* 3 {:is-active true})
+        page-id     (default-page-id (:id file))
+        _           (add-team-member! team-id (:id editor))
+        _           (grant-project! (:id project) (:id editor) "project-editor")
+        _           (rename-page! owner (:branch-file-id branch) page-id "team")
+        review      (approved-review! fx)]
+    (revoke-project-grant! (:id project) (:id editor))
+    (grant-team-project! (:id org) (:id project) team-id "developer")
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-teams-organizations
+                      (mapv (fn [id] {:id id :organization {:id (:id org)}})
+                            (:team-ids params))
+                      :get-organization-membership
+                      {:is-member true :organization-id (:id org)}
+                      nil))]
+      (binding [permissions/*enable-team-project-grants-for-tests* true]
+        (let [summary (th/command! {::th/type :get-logos-branch-review
+                                    ::rpc/profile-id (:id editor)
+                                    :review-id (:id review)})
+              denied  (execute-merge! editor (:id review)
+                                      (:generation review))]
+          (t/is (false? (get-in summary [:result :can-execute?])))
+          (t/is (= :not-found (:type (ex-data (:error denied))))))))))
 
 (t/deftest main-merge-result-survives-gc-and-later-merges
   (let [{:keys [owner reviewer file branch] :as fx} (fixture)
