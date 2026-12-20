@@ -430,40 +430,75 @@ Issue #150 increment.
   --lint ../common/src src/`, both exit 0 with zero errors and warnings.
 - Nitrate was stubbed in route tests. Production Nitrate move/detach behavior
   was source-reviewed, but distributed atomicity across PostgreSQL and
-  Nitrate is not proven. Grant revocation racing Main Merge is also untested.
+  Nitrate is not proven. Direct Project-grant revocation racing Main Merge is
+  covered by CF3; explicit `logos_project_team_grant` revocation racing Merge
+  remains untested.
 - The Team-grant feature remains disabled by default. These test results do
   not authorize enabling it in production or approve the proposed multiple-
   Team role precedence.
 
 ## R9 bounded concurrency and Nitrate qualification
 
-- **Merge after revocation commits:** Proven with real PostgreSQL connections.
-  CF3 C1 and C3 denied direct and approved Main merges after the grant was
-  demoted before the merge acquired its Project lock. No merge ledger row,
-  target revision, snapshot, or activity mutation was committed.
+- **Direct Project grant and Merge ordering:** Proven with real PostgreSQL
+  connections. CF3 C1 and C3 denied direct and approved Main merges after a
+  `project_profile_rel` grant was demoted before the merge acquired its
+  Project lock. No merge ledger row, target revision, snapshot, or activity
+  mutation was committed.
 - **Merge acquires authority before revocation:** Proven with real PostgreSQL
-  connections. CF3 C2, C3b, and C5 showed the grant writer waiting behind the
-  merge's shared Project lock; the authorized merge committed first and the
-  later writer completed. No deadlock was observed.
+  connections. CF3 C2, C3b, and C5 showed the direct-grant writer waiting
+  behind the merge's shared Project lock; the authorized merge committed first
+  and the later writer completed. No deadlock was observed.
 - **Team membership and writer serialization:** Proven at the PostgreSQL
-  boundary by CF7. Team writer tests passed 11 tests / 76 assertions. Lock
-  graph passed 1 / 3 and lock-order passed 2 / 2, with no new `40P01`.
+  boundary by CF7. These tests use native `team_profile_rel` membership and
+  Team roles, not explicit `logos_project_team_grant` rows. Team writer tests
+  passed 11 tests / 76 assertions. Lock graph passed 1 / 3 and lock-order
+  passed 2 / 2, with no new `40P01`.
+- **Explicit Logos project-Team grant revocation versus Merge:** Unverified.
+  No CF3 or CF7 test inserts, demotes, or revokes a
+  `logos_project_team_grant` row. The approved product contract defines Main
+  editing as a separately granted capability and says a role name or Team
+  membership alone does not grant Merge or Main-edit authority. The current
+  Merge path therefore has no valid Team-only actor for this scenario without
+  an additional, explicitly approved Merge capability. This boundary must not
+  be represented as proven by the direct-grant or native Team-membership
+  tests.
 - **Isolation and diagnostics:** The disposable PostgreSQL service reported
   `READ COMMITTED` and version `18.7`. CF3 used a 1500 ms lock timeout for
   blocked writer probes; CF7 used a 200 ms deadlock timeout where applicable.
   These results prove the observed PostgreSQL serialization only.
-- **Nitrate move or detach with active grants:** The production path locks all
-  active Project rows and rejects a scope change with
-  `:team-has-active-project-grants` before calling Nitrate. No real isolated
-  Nitrate service was available in this environment, so move, detach, timeout,
-  rejection, unavailable-service, partial-failure, retry, and idempotency
-  cases remain unverified as distributed integration tests.
-- **Cross-store consistency:** PostgreSQL and Nitrate do not share a
-  transaction. The code fails closed when the Nitrate call fails before the
-  PostgreSQL transaction commits, but it does not prove atomic rollback if
-  Nitrate succeeds and the later PostgreSQL commit fails. The required
-  recovery path is operational reconciliation of Team scope and active
-  Project grants; no distributed atomicity claim is made.
+## R10 Team-grant and Nitrate result
+
+- **Nitrate evidence status:** Live Nitrate integration is blocked in this
+  environment. Only disposable PostgreSQL and Valkey services were available;
+  no Nitrate/Admin Console service, compatible bootstrap, shared key, test
+  credentials, or state-inspection endpoint was provisioned. The source
+  references the disposable Admin Console image in
+  `docker/images/docker-compose.yaml` and the backend
+  `PENPOT_ADMIN_CONSOLE_URI` setting. A valid live test needs that isolated
+  service plus its database/API bootstrap before move, detach, timeout,
+  partial-failure, retry, and idempotency cases can be run. Stubs cannot be
+  reported as live distributed evidence.
+- **Scope-change guard:** The production path locks every active Project row
+  for the affected Team grants and rejects a move or detach with
+  `:team-has-active-project-grants` before the external Nitrate call. When the
+  external call fails, the transaction must fail closed and must not commit a
+  local scope change. This is a local transaction guarantee, not distributed
+  atomicity.
+- **Cross-store failure boundary:** PostgreSQL and Nitrate do not share a
+  transaction. If Nitrate succeeds and the later PostgreSQL commit fails, the
+  external scope may have changed while local active grant rows remain stale.
+  The resolver must deny access until the Team scope, membership and local
+  grant rows agree; no stale row is an authorization override.
+- **Recovery plan:** Detect uncertainty from an external success followed by a
+  local commit error, timeout with unknown remote outcome, or reconciliation
+  mismatch. Suspend or revoke affected local Team grants before repair, record
+  the operator and reason through the existing grant audit path, query Nitrate
+  for current scope before retrying, and retry only idempotent operations whose
+  current state is known. Ambiguous retries stop for operator reconciliation.
+  A periodic worker is not implemented or authorized; the smallest approved
+  mechanism is an operator-run reconciliation command/report that compares
+  Nitrate Team scope with active `logos_project_team_grant` rows and Project
+  organization. No distributed atomicity claim is made.
 - **Required security outcome:** The resolver rechecks current Team scope and
   membership for content authorization. A stale Team grant cannot authorize a
   Project after the resolver observes that Nitrate moved or detached the Team,
@@ -483,7 +518,9 @@ count and aggregate library metadata. `has-file-libraries`, `get-library-usage`
 and `get-file-stats` now count only linked Files and libraries that the caller
 can read; deleted Files and Projects are excluded, standalone Team access is
 preserved, and direct or Team Project grants use the existing bulk resolver.
-Team-grant font routes are covered by real HTTP tests. Nitrate distributed
-atomicity and grant-revocation-vs-Merge remain unproven. The Team-grant gate
-stays disabled pending CTO review. Previously issued signed object-storage
-URLs remain outside application revocation control until expiry.
+Team-grant font routes are covered by real HTTP tests. Direct Project grant
+serialization and native Team-membership writer ordering are proven at their
+stated boundaries, while explicit `logos_project_team_grant` revocation versus
+Merge and live Nitrate move/detach behavior remain unproven. The Team-grant
+gate stays disabled pending CTO review. Previously issued signed
+object-storage URLs remain outside application revocation control until expiry.
