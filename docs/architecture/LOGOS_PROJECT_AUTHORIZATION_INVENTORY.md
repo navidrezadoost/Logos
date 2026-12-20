@@ -334,9 +334,9 @@ Issue #150 increment.
   18.7 with the same result.
 - Real File-write races now cover Team grant revocation and Team membership
   revocation. Nitrate Team move/detach and grant-revocation-vs-Merge are not
-  proven as concurrent operations. Team-grant WebSocket delivery, remaining
-  file-list variants, Team-grant export, and preview/font/asset route coverage
-  remain outstanding.
+  proven as concurrent operations. R7 adds Team-grant WebSocket delivery and
+  linked-library export/discovery coverage. Team-grant font behavior and some
+  route variants remain unqualified.
 
 ## Issue #150 implementation state
 
@@ -380,6 +380,69 @@ Issue #150 increment.
   fixtures alone set this dynamic test opt-in. Keep it false in production;
   route coverage and multiple-Team role precedence still need approval.
 
+## R8 route audit and evidence
+
+- `get-file-libraries` filters linked library ids through the effective-read
+  resolver before returning metadata. The R7 HTTP test verifies that an
+  ungranted root reader cannot discover a private library, and that an active
+  same-Organization Team grant makes the library visible.
+- `get-library-file-references` now requires access to each referencing File's
+  Project. For standalone Projects it checks active native Team membership;
+  for Organization Projects it uses the effective direct-or-Team resolver.
+  It also excludes deleted Projects. The HTTP test verifies that a library
+  owner cannot learn the identity or name of an inaccessible standalone
+  reference, and that authorized root readers can see references after a Team
+  grant.
+- Binary export's deferred callback now carries the authenticated profile id
+  into per-library authorization. A real HTTP test verifies that a Team
+  `project-viewer` export includes both root and linked library JSON entries,
+  and that the archive asset plus linked media routes deny delivery after the
+  grant is revoked. Previously issued object-storage signed URLs remain
+  usable until expiry where the route cannot recheck them; this test covers
+  the application asset endpoint.
+- Export keeps Contract A: if a required linked library is unauthorized, the
+  whole export fails before producing an archive. It must not silently omit
+  the library and return an incomplete but apparently valid archive.
+- A real authenticated WebSocket test verifies delivery to an active Team
+  grantee and removal of the subscription after grant revocation, while a
+  direct Project Owner keeps receiving events.
+- R8 verification passed: `rpc-organization-project-http-test` 46 tests /
+  598 assertions; the new metadata test passed 1 / 24 and the new Team-font
+  HTTP test passed 1 / 12 within that suite. `rpc-organization-project-permissions-test`
+  passed 10 / 47;
+  `rpc-logos-project-roles-test` 9 / 36;
+  `migrations-logos-project-team-grants-test` 1 / 6;
+  `rpc-binfile-library-export-authorization-test` 8 / 39;
+  `rpc-binfile-export-integrity-test` 14 / 90; `http-assets-test` 72 / 172;
+  `rpc-file-thumbnails-test` 23 / 803; `http-websocket-test` 12 / 36;
+  Team-writer serialization 11 / 76; lock-order 2 / 2;
+  Main-merge HTTP 6 / 79; and binfile-export HTTP 7 / 32. Each passed with
+  zero failures in isolated test services.
+- `rpc-font-test` passed 18 tests / 197 assertions in the supported development
+  container. The earlier 42 failures came from the host environment lacking
+  `woff2sfnt` and `sfnt2woff`; the WOFF fixtures were valid. The new real HTTP
+  Team-font test proves denial before grant, access after a `project-viewer`
+  Team grant, denial after grant revoke, and denial after Team membership
+  removal.
+- Repository quality checks passed in the supported container:
+  `cljfmt 0.16.6 check --parallel=true src/ test/` and
+  `clj-kondo v2026.10.20 --fail-level error --config-dir ../.clj-kondo
+  --lint ../common/src src/`, both exit 0 with zero errors and warnings.
+- Nitrate was stubbed in route tests. Production Nitrate move/detach behavior
+  was source-reviewed, but distributed atomicity across PostgreSQL and
+  Nitrate is not proven. Grant revocation racing Main Merge is also untested.
+- The Team-grant feature remains disabled by default. These test results do
+  not authorize enabling it in production or approve the proposed multiple-
+  Team role precedence.
+
 ## Audit conclusion
 
-R4 qualified the bounded foundation: direct-grant Project lifecycle and Organization scope checks, private preview masking, owner-bound legacy tempfiles, source-bound export authorization, and S3 streaming for Org-scoped assets and archives. The fresh test suites and Clojure lint/format checks passed. Team-derived query results remain deliberately unavailable outside isolated fixtures. Nitrate move/detach and Merge races, Team-grant export, real Team-grant WebSocket delivery, and several asset/listing routes remain unverified. The S3 behavior of an already issued URL remains outside server revocation control until its 24-hour-15-minute signature expires. Keep Team-derived access disabled and retain the proposed role precedence as unapproved pending CTO review.
+R8 closes the previous host-tooling gap and adds privacy checks for boolean,
+count and aggregate library metadata. `has-file-libraries`, `get-library-usage`
+and `get-file-stats` now count only linked Files and libraries that the caller
+can read; deleted Files and Projects are excluded, standalone Team access is
+preserved, and direct or Team Project grants use the existing bulk resolver.
+Team-grant font routes are covered by real HTTP tests. Nitrate distributed
+atomicity and grant-revocation-vs-Merge remain unproven. The Team-grant gate
+stays disabled pending CTO review. Previously issued signed object-storage
+URLs remain outside application revocation control until expiry.

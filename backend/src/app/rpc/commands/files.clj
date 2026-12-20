@@ -570,27 +570,19 @@
    [:file-id ::sm/uuid]])
 
 (sv/defmethod ::has-file-libraries
-  "Checks if the file has libraries. Returns a boolean"
+  "Checks if the file has readable libraries. Returns a boolean."
   {::doc/added "1.15.1"
    ::sm/params schema:has-file-libraries
    ::sm/result ::sm/boolean}
-  [{:keys [::db/pool] :as cfg} {:keys [::rpc/profile-id file-id]}]
-  (dm/with-open [conn (db/open pool)]
-    (check-read-permissions! cfg profile-id file-id)
-    (get-has-file-libraries conn file-id)))
-
-(def ^:private sql:has-file-libraries
-  "SELECT COUNT(*) > 0 AS has_libraries
-     FROM file_library_rel AS flr
-     JOIN file AS fl ON (flr.library_file_id = fl.id)
-    WHERE flr.file_id = ?::uuid
-      AND (fl.deleted_at IS NULL OR
-           fl.deleted_at > now())")
+  [cfg {:keys [::rpc/profile-id file-id]}]
+  (check-read-permissions! cfg profile-id file-id)
+  (get-has-file-libraries cfg profile-id file-id))
 
 (defn- get-has-file-libraries
-  [conn file-id]
-  (let [row (db/exec-one! conn [sql:has-file-libraries file-id])]
-    (:has-libraries row)))
+  [cfg profile-id file-id]
+  (let [library-ids (map :id (bfc/get-file-libraries cfg file-id))
+        authorized (get-authorized-library-file-ids cfg profile-id library-ids)]
+    (boolean (seq authorized))))
 
 
 ;; --- COMMAND QUERY: get-library-usage
@@ -607,23 +599,25 @@
   {::doc/added "2.10.0"
    ::sm/params schema:get-library-usage
    ::sm/result ::sm/int}
-  [{:keys [::db/pool] :as cfg} {:keys [::rpc/profile-id file-id]}]
-  (dm/with-open [conn (db/open pool)]
-    (check-read-permissions! cfg profile-id file-id)
-    (get-library-usage conn file-id)))
+  [cfg {:keys [::rpc/profile-id file-id]}]
+  (check-read-permissions! cfg profile-id file-id)
+  (get-library-usage cfg profile-id file-id))
 
 (def ^:private sql:get-library-usage
-  "SELECT COUNT(*) AS used
+  "SELECT flr.file_id
      FROM file_library_rel AS flr
-     JOIN file AS fl ON (flr.library_file_id = fl.id)
+     JOIN file AS f ON (flr.file_id = f.id)
+     JOIN project AS p ON (p.id = f.project_id)
     WHERE flr.library_file_id = ?::uuid
-      AND (fl.deleted_at IS NULL OR
-           fl.deleted_at > now())")
+      AND (f.deleted_at IS NULL OR f.deleted_at > now())
+      AND p.deleted_at IS NULL")
 
 (defn- get-library-usage
-  [conn file-id]
-  (let [row (db/exec-one! conn [sql:get-library-usage file-id])]
-    {:used-in (:used row)}))
+  [cfg profile-id file-id]
+  (let [rows       (db/exec! cfg [sql:get-library-usage file-id])
+        file-ids   (map :file-id rows)
+        authorized (get-authorized-library-file-ids cfg profile-id file-ids)]
+    {:used-in (count authorized)}))
 
 
 ;; --- QUERY COMMAND: get-page
@@ -918,31 +912,38 @@
 
 ;; --- COMMAND QUERY: get-file-stats
 
-(def ^:private sql:file-stats-library-counts
-  "SELECT
-     (SELECT COUNT(*)
-        FROM file_library_rel AS flr
-        JOIN file AS fl ON (fl.id = flr.library_file_id)
-       WHERE flr.file_id = ?::uuid
-         AND (fl.deleted_at IS NULL OR fl.deleted_at > now())) AS library_count,
-     (SELECT COUNT(*)
-        FROM file_library_rel AS flr
-        JOIN file AS fl ON (fl.id = flr.file_id)
-       WHERE flr.library_file_id = ?::uuid
-         AND (fl.deleted_at IS NULL OR fl.deleted_at > now())) AS referenced_by_count")
+(def ^:private sql:file-stats-library-ids
+  "SELECT flr.file_id,
+          flr.library_file_id
+     FROM file_library_rel AS flr
+     JOIN file AS source_file ON (source_file.id = flr.file_id)
+     JOIN file AS library_file ON (library_file.id = flr.library_file_id)
+     JOIN project AS source_project ON (source_project.id = source_file.project_id)
+     JOIN project AS library_project ON (library_project.id = library_file.project_id)
+    WHERE (flr.file_id = ?::uuid OR flr.library_file_id = ?::uuid)
+      AND (source_file.deleted_at IS NULL OR source_file.deleted_at > now())
+      AND (library_file.deleted_at IS NULL OR library_file.deleted_at > now())
+      AND source_project.deleted_at IS NULL
+      AND library_project.deleted_at IS NULL")
 
 (defn- get-file-stats-library-counts
-  [conn file-id]
-  (let [row (db/exec-one! conn [sql:file-stats-library-counts file-id file-id])]
-    {:library-count       (or (:library-count row) 0)
-     :referenced-by-count (or (:referenced-by-count row) 0)}))
+  [cfg profile-id file-id]
+  (let [rows         (db/exec! cfg [sql:file-stats-library-ids file-id file-id])
+        library-ids  (into #{} (comp (filter #(= file-id (:file-id %)))
+                                     (map :library-file-id)) rows)
+        reference-ids (into #{} (comp (filter #(= file-id (:library-file-id %)))
+                                      (map :file-id)) rows)
+        authorized   (get-authorized-library-file-ids
+                      cfg profile-id (into library-ids reference-ids))]
+    {:library-count       (count (filter authorized library-ids))
+     :referenced-by-count (count (filter authorized reference-ids))}))
 
 (defn- get-file-stats
-  [{:keys [::db/conn] :as cfg} file-id]
+  [cfg profile-id file-id]
   (let [file    (bfc/get-file cfg file-id)
         base    (binding [pmap/*load-fn* (partial feat.fdata/load-pointer cfg file-id)]
                   (cfs/calc-file-stats (:data file)))
-        lib-cnt (get-file-stats-library-counts conn file-id)]
+        lib-cnt (get-file-stats-library-counts cfg profile-id file-id)]
     (-> base
         (merge lib-cnt)
         (assoc :file-id    file-id
@@ -984,7 +985,7 @@
    ::db/transaction true}
   [cfg {:keys [::rpc/profile-id id]}]
   (check-read-permissions! cfg profile-id id)
-  (get-file-stats cfg id))
+  (get-file-stats cfg profile-id id))
 
 
 ;; --- COMMAND QUERY: get-file-libraries
@@ -1011,33 +1012,43 @@
   "SELECT f.id,
           f.name,
           p.id AS project_id,
-          p.organization_id
+          p.organization_id,
+          EXISTS (SELECT 1 FROM team_profile_rel AS tpr
+                   WHERE tpr.team_id = p.team_id AND tpr.profile_id = ?) AS native_team_member
      FROM file_library_rel AS flr
      JOIN file AS f ON (f.id = flr.file_id)
     JOIN project AS p ON p.id = f.project_id
     WHERE flr.library_file_id = ?
       AND (f.deleted_at IS NULL OR f.deleted_at > now())
-      AND (p.organization_id IS NULL OR
-           (EXISTS (SELECT 1 FROM logos_organization AS o
-                     WHERE o.id = p.organization_id AND o.status = 'active')
-            AND (EXISTS (SELECT 1 FROM project_profile_rel AS ppr
-                          WHERE ppr.project_id = p.id AND ppr.profile_id = ?)
-                 OR EXISTS (SELECT 1 FROM logos_project_team_grant AS g
-                              JOIN team_profile_rel AS tpr
-                                ON (tpr.team_id = g.team_id AND tpr.profile_id = ?)
-                             WHERE g.project_id = p.id
-                               AND g.organization_id = p.organization_id
-                               AND g.status = 'active'))))")
+      AND p.deleted_at IS NULL
+      AND ((p.organization_id IS NULL
+            AND EXISTS (SELECT 1 FROM team_profile_rel AS native_tpr
+                         WHERE native_tpr.team_id = p.team_id
+                           AND native_tpr.profile_id = ?))
+           OR (p.organization_id IS NOT NULL
+               AND EXISTS (SELECT 1 FROM logos_organization AS o
+                            WHERE o.id = p.organization_id AND o.status = 'active')
+               AND (EXISTS (SELECT 1 FROM project_profile_rel AS ppr
+                             WHERE ppr.project_id = p.id AND ppr.profile_id = ?)
+                    OR EXISTS (SELECT 1 FROM logos_project_team_grant AS g
+                                 JOIN team_profile_rel AS tpr
+                                   ON (tpr.team_id = g.team_id AND tpr.profile_id = ?)
+                                WHERE g.project_id = p.id
+                                  AND g.organization_id = p.organization_id
+                                  AND g.status = 'active'))))")
 
 (defn get-library-file-references
   [conn profile-id file-id]
-  (let [rows (db/exec! conn [sql:library-using-files file-id profile-id profile-id])
+  (let [rows (db/exec! conn [sql:library-using-files
+                             profile-id file-id profile-id profile-id profile-id])
         project-ids (into [] (comp (filter :project-id) (map :project-id)) rows)
         allowed (perms/get-organization-project-permissions-bulk
                  conn profile-id project-ids)]
     (->> rows
-         (filter #(or (nil? (:organization-id %))
-                      (contains? allowed (:project-id %))))
+         (filter (fn [{:keys [organization-id project-id native-team-member]}]
+                   (if organization-id
+                     (contains? allowed project-id)
+                     native-team-member)))
          (mapv #(dissoc % :project-id :organization-id)))))
 
 (def ^:private schema:get-library-file-references

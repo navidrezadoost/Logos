@@ -47,6 +47,7 @@
    [integrant.core :as ig]
    [java-http-clj.core :as jhttp])
   (:import
+   java.io.ByteArrayInputStream
    java.io.ByteArrayOutputStream
    java.io.StringWriter
    java.net.http.HttpClient
@@ -59,7 +60,8 @@
    java.net.http.WebSocket$Listener
    java.net.URI
    java.sql.DriverManager
-   java.util.concurrent.TimeUnit))
+   java.util.concurrent.TimeUnit
+   java.util.zip.ZipInputStream))
 
 ;; ---------------------------------------------------------------------------
 ;; Isolated runtime
@@ -1264,6 +1266,71 @@
       (t/is (= 200 (:status (rpc client (:cookie native) "get-font-variants"
                                  {:team-id n-team})))))))
 
+(t/deftest organization-project-team-grant-controls-font-routes
+  (let [client  (http-client)
+        owner   (signup! client 5 "a-font-team-grant-owner@example.com")
+        member  (signup! client 6 "a-font-team-grant-member@example.com")
+        team-id (:default-team-id owner)
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie owner) team-id
+                                     "Font Team Grant Project")
+        file    (create-file! 5 (->uuid project-id) (:id owner) "font-grant-file")
+        variant (create-font-variant! team-id (:id owner))
+        organization-id (->uuid org-id)]
+    (add-org-member! org-id (:id member) "organization-member")
+    (add-team-member! team-id (:id member))
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-team-organization
+                      {:organization {:id organization-id}}
+
+                      :get-teams-organizations
+                      (mapv (fn [id]
+                              {:id id :organization {:id organization-id}})
+                            (:team-ids params))
+
+                      :get-organization-membership
+                      {:is-member true :organization-id organization-id}
+
+                      nil))]
+      (t/is (not-found? (rpc client (:cookie member) "get-font-variants"
+                             {:file-id (:id file)})))
+      (t/is (= 200 (:status
+                    (rpc client (:cookie owner)
+                         "update-logos-organization-project-team-grant"
+                         {:project-id project-id
+                          :team-id team-id
+                          :role "project-viewer"}))))
+      (t/is (= 200 (:status (rpc client (:cookie member) "get-font-variants"
+                                 {:file-id (:id file)}))))
+      (t/is (= 204 (:status (get-asset client
+                                       (str "/assets/by-id/" (:otf-id variant))
+                                       :cookie (:cookie member)))))
+      (t/is (= 200 (:status (rpc client (:cookie owner)
+                                 "delete-logos-organization-project-team-grant"
+                                 {:project-id project-id :team-id team-id}))))
+      (t/is (not-found? (rpc client (:cookie member) "get-font-variants"
+                             {:file-id (:id file)})))
+      (t/is (= 404 (:status (get-asset client
+                                       (str "/assets/by-id/" (:otf-id variant))
+                                       :cookie (:cookie member)))))
+      (t/is (= 200 (:status
+                    (rpc client (:cookie owner)
+                         "update-logos-organization-project-team-grant"
+                         {:project-id project-id
+                          :team-id team-id
+                          :role "project-viewer"}))))
+      (t/is (contains? #{200 204}
+                       (:status (rpc client (:cookie owner)
+                                     "delete-team-member"
+                                     {:team-id team-id
+                                      :member-id (str (:id member))}))))
+      (t/is (not-found? (rpc client (:cookie member) "get-font-variants"
+                             {:file-id (:id file)})))
+      (t/is (some? (:id variant))))))
+
 (defn- sse-datas
   [body]
   (->> (str/split-lines (str body))
@@ -1314,6 +1381,15 @@
         obj     (sto/get-object storage (uuid/parse id))]
     (with-open [input (sto/get-object-data storage obj)]
       (.readAllBytes input))))
+
+(defn- zip-entry-paths
+  [bytes]
+  (with-open [input (ByteArrayInputStream. bytes)
+              zip   (ZipInputStream. input)]
+    (loop [paths []]
+      (if-let [entry (.getNextEntry zip)]
+        (recur (conj paths (.getName entry)))
+        paths))))
 
 (t/deftest export-import-and-share-link-boundaries
   (let [client   (http-client)
@@ -1482,6 +1558,309 @@
       (t/is (= 200 (:status ok)))
       (t/is (str/includes? (:body ok) "assets/by-id/")))))
 
+(t/deftest linked-library-discovery-hides-unreadable-files-and-references
+  (let [client   (http-client)
+        library-owner (signup! client 18 "b-library-boundary-owner@example.com")
+        root-owner    (signup! client 19 "b-library-boundary-root@example.com")
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie library-owner)
+                                     (:default-team-id library-owner)
+                                     "Library Boundary Project")
+        library (create-file! 18 (->uuid project-id)
+                              (:id library-owner) "protected-library-name")
+        media (put-object! "file-media-object" "protected-library-bytes")
+        file-media (th/create-file-media-object*
+                    {:file-id (:id library) :media-id (:id media) :name "private-media"})
+        media-path (str "/assets/by-id/" (:id media))
+        file-media-path (str "/assets/by-file-media-id/" (:id file-media))
+        root-project (th/create-project* 19
+                                         {:profile-id (:id root-owner)
+                                          :team-id (:default-team-id root-owner)
+                                          :name "private-root-project"})
+        root (th/create-file* 20 {:profile-id (:id root-owner)
+                                  :project-id (:id root-project)
+                                  :name "private-root-name"})]
+    (th/link-file-to-library* {:file-id (:id root)
+                               :library-id (:id library)})
+    (t/is (= 1 (:n (db-exec-one!
+                    "SELECT count(*) AS n FROM file_library_rel
+                      WHERE file_id = ? AND library_file_id = ?"
+                    (:id root) (:id library))))
+          "the fixture contains the cross-Project library edge")
+    (t/is (= 404 (:status (get-asset client media-path
+                                     :cookie (:cookie root-owner)))))
+    (t/is (= 404 (:status (get-asset client file-media-path
+                                     :cookie (:cookie root-owner)))))
+
+    ;; A reader of the root cannot learn the linked library's identity or
+    ;; metadata without access to the library's Project.
+    (let [libraries (rpc client (:cookie root-owner) "get-file-libraries"
+                         {:file-id (:id root)})]
+      (t/is (= 200 (:status libraries)))
+      (t/is (empty? (:data libraries))
+            "an inaccessible linked library is filtered before response shaping")
+      (t/is (not-any? #(= (str (:id library)) (str (:id %)))
+                      (:data libraries))))
+
+    ;; A reader of the library cannot learn the identity or name of a
+    ;; standalone File that references it without access to that File.
+    (let [references (rpc client (:cookie library-owner)
+                          "get-library-file-references"
+                          {:file-id (:id library)})]
+      (t/is (= 200 (:status references)))
+      (t/is (not-any? #(= (str (:id root)) (str (:id %)))
+                      (:data references)))
+      (t/is (not-any? #(= "private-root-name" (:name %))
+                      (:data references))))
+
+    ;; A current Team-derived Project grant makes the same linked library
+    ;; available through discovery and its inbound-reference list.
+    (add-org-member! org-id (:id root-owner) "organization-member")
+    (add-team-member! (:default-team-id library-owner) (:id root-owner))
+    (let [organization-id (->uuid org-id)]
+      (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                    nitrate/call
+                    (fn [_ method params]
+                      (case method
+                        :get-team-organization
+                        {:organization {:id organization-id}}
+
+                        :get-teams-organizations
+                        (mapv (fn [id]
+                                {:id id :organization {:id organization-id}})
+                              (:team-ids params))
+
+                        :get-organization-membership
+                        {:is-member true :organization-id organization-id}
+
+                        nil))]
+        (t/is (= 200
+                 (:status
+                  (rpc client (:cookie library-owner)
+                       "update-logos-organization-project-team-grant"
+                       {:project-id project-id
+                        :team-id (:default-team-id library-owner)
+                        :role "project-viewer"})))
+              "the Project Owner can grant the library Team read access")
+        (let [file-access (rpc client (:cookie root-owner) "get-file"
+                               {:id (:id library)})
+              libraries (rpc client (:cookie root-owner) "get-file-libraries"
+                             {:file-id (:id root)})
+              references (rpc client (:cookie root-owner)
+                              "get-library-file-references"
+                              {:file-id (:id library)})]
+          (t/is (= 200 (:status file-access)))
+          (t/is (:can-read (permissions/get-file-read-permissions
+                            (assoc th/*system* ::db/pool th/*pool*)
+                            (:id root-owner)
+                            (:id library))))
+          (t/is (some #(= (str (:id library)) (str (:id %))) (:data libraries)))
+          (t/is (some #(= (str (:id root)) (str (:id %))) (:data references)))
+          (t/is (= 204 (:status (get-asset client media-path
+                                           :cookie (:cookie root-owner)))))
+          (t/is (= 204 (:status (get-asset client file-media-path
+                                           :cookie (:cookie root-owner))))))
+        (let [raw (send-raw :post "/api/rpc/command/export-binfile"
+                            {:cookie (:cookie root-owner)
+                             :x-client "penpot-test"
+                             :content-type "application/json"}
+                            (.getBytes (write-json {:file-id (:id root)
+                                                    :include-libraries true})
+                                       "UTF-8"))
+              url (sse-find (:body raw)
+                            #(str/includes? (str %) "assets/by-id/"))
+              asset-id (last (str/split (str url) #"/"))
+              entries (zip-entry-paths (object-bytes asset-id))]
+          (t/is (= 200 (:status raw)))
+          (t/is (some? url) (pr-str raw))
+          (t/is (some #(= (str "files/" (:id root) ".json") %) entries))
+          (t/is (some #(= (str "files/" (:id library) ".json") %) entries)
+                "the Team-granted library is included in the archive")
+          (t/is (= 204 (:status (get-asset client
+                                           (str "/assets/by-id/" asset-id)
+                                           :cookie (:cookie root-owner)))))
+          (t/is (= 200
+                   (:status
+                    (rpc client (:cookie library-owner)
+                         "delete-logos-organization-project-team-grant"
+                         {:project-id project-id
+                          :team-id (:default-team-id library-owner)}))))
+          (t/is (= 404 (:status (get-asset client
+                                           (str "/assets/by-id/" asset-id)
+                                           :cookie (:cookie root-owner)))))
+          (t/is (= 404 (:status (get-asset client media-path
+                                           :cookie (:cookie root-owner)))))
+          (t/is (= 404 (:status (get-asset client file-media-path
+                                           :cookie (:cookie root-owner))))))))))
+
+(t/deftest organization-library-relationship-metadata-requires-readable-files
+  (let [client       (http-client)
+        project-owner (signup! client 21 "c-library-metadata-owner@example.com")
+        reader        (signup! client 22 "c-library-metadata-reader@example.com")
+        other-owner   (signup! client 23 "c-library-metadata-other@example.com")
+        team-id       (:default-team-id project-owner)
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie project-owner) team-id
+                                     "Library Metadata Root")
+        library-project-response
+        (rpc client (:cookie project-owner) "create-logos-organization-project"
+             {:organization-id org-id
+              :team-id team-id
+              :name "Library Metadata Library"})
+        library-project-id (get-in library-project-response [:data :id])
+        root (create-file! 21 (->uuid project-id) (:id reader)
+                           "metadata-root")
+        library (create-file! 22 (->uuid library-project-id)
+                              (:id project-owner) "metadata-library")
+        other-project (create-org-project! client (:cookie other-owner)
+                                           (:default-team-id other-owner)
+                                           "Cross Organization Library")
+        cross-library (create-file! 23 (->uuid (:project-id other-project))
+                                    (:id other-owner) "cross-org-library")
+        organization-id (->uuid org-id)
+        library-id (str (:id library))]
+    (t/is (= 200 (:status library-project-response)))
+    (revoke-project! project-id (:id project-owner))
+    (grant-project! project-id (:id reader) :can-edit false)
+    (add-org-member! org-id (:id reader) "organization-member")
+    (th/link-file-to-library* {:file-id (:id root)
+                               :library-id (:id library)})
+    (th/link-file-to-library* {:file-id (:id root)
+                               :library-id (:id cross-library)})
+
+    (let [has-libraries (rpc client (:cookie reader) "has-file-libraries"
+                             {:file-id (:id root)})
+          libraries (rpc client (:cookie reader) "get-file-libraries"
+                         {:file-id (:id root)})
+          stats (rpc client (:cookie reader) "get-file-stats"
+                     {:id (:id root)})
+          usage (rpc client (:cookie project-owner) "get-library-usage"
+                     {:file-id (:id library)})
+          references (rpc client (:cookie project-owner)
+                          "get-library-file-references"
+                          {:file-id (:id library)})]
+      (t/is (= false (:data has-libraries))
+            "a boolean must not reveal inaccessible library relationships")
+      (t/is (empty? (:data libraries)))
+      (t/is (= 0 (get-in stats [:data :library-count])))
+      (t/is (= 0 (get-in usage [:data :used-in]))
+            "usage counts only readable referencing Files")
+      (t/is (empty? (:data references))))
+
+    ;; A direct Project grant reveals only the accessible relationship. The
+    ;; cross-Organization library remains hidden.
+    (grant-project! library-project-id (:id reader) :can-edit false)
+    (let [has-libraries (rpc client (:cookie reader) "has-file-libraries"
+                             {:file-id (:id root)})
+          libraries (rpc client (:cookie reader) "get-file-libraries"
+                         {:file-id (:id root)})
+          stats (rpc client (:cookie reader) "get-file-stats"
+                     {:id (:id root)})
+          private-library (create-file! 24 (->uuid library-project-id)
+                                        (:id project-owner)
+                                        "deleted-linked-library")]
+      (t/is (= true (:data has-libraries)))
+      (t/is (= #{library-id} (into #{} (map #(str (:id %))) (:data libraries))))
+      (t/is (= 1 (get-in stats [:data :library-count])))
+      (th/link-file-to-library* {:file-id (:id root)
+                                 :library-id (:id private-library)})
+      (db-exec! "UPDATE file SET deleted_at = clock_timestamp() WHERE id = ?"
+                (:id private-library))
+      (let [libraries (rpc client (:cookie reader) "get-file-libraries"
+                           {:file-id (:id root)})
+            stats (rpc client (:cookie reader) "get-file-stats"
+                       {:id (:id root)})]
+        (t/is (= #{library-id} (into #{} (map #(str (:id %))) (:data libraries))))
+        (t/is (= 1 (get-in stats [:data :library-count]))
+              "deleted linked Files do not contribute to visible counts")))
+
+    (revoke-project! library-project-id (:id reader))
+    (t/is (= false (:data (rpc client (:cookie reader) "has-file-libraries"
+                               {:file-id (:id root)}))))
+
+    ;; Team-derived visibility uses the same resolver and ends on either grant
+    ;; revocation or native Team membership removal.
+    (add-team-member! team-id (:id reader))
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-team-organization
+                      {:organization {:id organization-id}}
+
+                      :get-teams-organizations
+                      (mapv (fn [id]
+                              {:id id :organization {:id organization-id}})
+                            (:team-ids params))
+
+                      :get-organization-membership
+                      {:is-member true :organization-id organization-id}
+
+                      nil))]
+      (t/is (= 200 (:status (rpc client (:cookie project-owner)
+                                 "update-logos-organization-project-team-grant"
+                                 {:project-id library-project-id
+                                  :team-id team-id
+                                  :role "project-viewer"})))
+            "the Team role is read-only and grants library discovery")
+      (t/is (= #{library-id}
+               (into #{} (map #(str (:id %)))
+                     (:data (rpc client (:cookie reader) "get-file-libraries"
+                                 {:file-id (:id root)})))))
+      (t/is (= 200 (:status (rpc client (:cookie project-owner)
+                                 "delete-logos-organization-project-team-grant"
+                                 {:project-id library-project-id :team-id team-id}))))
+      (t/is (= false (:data (rpc client (:cookie reader) "has-file-libraries"
+                                 {:file-id (:id root)}))))
+      (t/is (= 200 (:status (rpc client (:cookie project-owner)
+                                 "update-logos-organization-project-team-grant"
+                                 {:project-id library-project-id
+                                  :team-id team-id
+                                  :role "project-viewer"}))))
+      (t/is (contains? #{200 204}
+                       (:status (rpc client (:cookie project-owner)
+                                     "delete-team-member"
+                                     {:team-id team-id
+                                      :member-id (str (:id reader))}))))
+      (t/is (not-found? (rpc client (:cookie reader) "has-file-libraries"
+                             {:file-id (:id root)}))
+            "removing Team membership also removes the reader's root access"))
+
+    ;; A deleted Project invalidates even a direct grant and its metadata.
+    (grant-project! project-id (:id project-owner) :can-edit false)
+    (t/is (= #{library-id}
+             (into #{} (map #(str (:id %)))
+                   (:data (rpc client (:cookie project-owner) "get-file-libraries"
+                               {:file-id (:id root)})))))
+    (db-exec! "UPDATE project SET deleted_at = clock_timestamp() WHERE id = ?"
+              (->uuid library-project-id))
+    (t/is (= false (:data (rpc client (:cookie project-owner) "has-file-libraries"
+                               {:file-id (:id root)}))))
+    (t/is (empty? (:data (rpc client (:cookie project-owner) "get-file-libraries"
+                              {:file-id (:id root)}))))))
+
+(t/deftest standalone-library-relationship-metadata-keeps-native-access
+  (let [client (http-client)
+        owner (signup! client 25 "c-library-metadata-native@example.com")
+        root (create-file! 25 (->uuid (:default-project-id owner))
+                           (:id owner) "native-metadata-root")
+        library (create-file! 26 (->uuid (:default-project-id owner))
+                              (:id owner) "native-metadata-library")]
+    (th/link-file-to-library* {:file-id (:id root)
+                               :library-id (:id library)})
+    (t/is (= true (:data (rpc client (:cookie owner) "has-file-libraries"
+                              {:file-id (:id root)}))))
+    (t/is (= 1 (get-in (rpc client (:cookie owner) "get-file-stats"
+                            {:id (:id root)})
+                       [:data :library-count])))
+    (t/is (= 1 (get-in (rpc client (:cookie owner) "get-library-usage"
+                            {:file-id (:id library)})
+                       [:data :used-in])))
+    (t/is (= (str (:id root))
+             (str (:id (first (:data (rpc client (:cookie owner)
+                                          "get-library-file-references"
+                                          {:file-id (:id library)})))))))))
+
 (t/deftest debug-file-export-admits-only-admins-in-production
   ;; `/dbg/file-export` is the only trusted internal export: it marks the
   ;; export as trusted and skips the library gate. The whole `/dbg` subtree
@@ -1578,6 +1957,89 @@
   (try
     (.join (.sendClose ^WebSocket ws WebSocket/NORMAL_CLOSURE "done"))
     (catch Throwable _ nil)))
+
+(t/deftest websocket-team-project-grant-revocation-stops-file-delivery
+  (let [client (http-client)
+        owner (signup! client 9 "a-ws-team-grant-owner@example.com")
+        member (signup! client 10 "a-ws-team-grant-member@example.com")
+        team-id (:default-team-id owner)
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie owner) team-id
+                                     "WS Team Grant Project")
+        file (create-file! 9 (->uuid project-id) (:id owner)
+                           "ws-team-grant-file")
+        organization-id (->uuid org-id)
+        msgbus (::mbus/msgbus th/*system*)
+        publish! (fn [marker]
+                   (mbus/pub! msgbus :topic (:id file)
+                              :message {:type :file-change
+                                        :file-id (str (:id file))
+                                        :marker marker}))]
+    (add-org-member! org-id (:id member) "organization-member")
+    (add-team-member! team-id (:id member))
+    (with-redefs [cf/flags (conj cf/flags :logos-project-team-grants)
+                  nitrate/call
+                  (fn [_ method params]
+                    (case method
+                      :get-team-organization
+                      {:organization {:id organization-id}}
+
+                      :get-teams-organizations
+                      (mapv (fn [id]
+                              {:id id :organization {:id organization-id}})
+                            (:team-ids params))
+
+                      :get-organization-membership
+                      {:is-member true :organization-id organization-id}
+
+                      nil))]
+      (t/is (= 200
+               (:status
+                (rpc client (:cookie owner)
+                     "update-logos-organization-project-team-grant"
+                     {:project-id project-id
+                      :team-id team-id
+                      :role "project-viewer"}))))
+      (let [owner-ws (ws-connect! (:cookie owner) (uuid/next))
+            member-ws (ws-connect! (:cookie member) (uuid/next))]
+        (try
+          (ws-send! owner-ws {:type :subscribe-file :file-id (:id file)})
+          (ws-send! member-ws {:type :subscribe-file :file-id (:id file)})
+          (t/is (ws-wait-until!
+                 #(some? (::ws-server/file-subscription
+                          @(::util-ws/state
+                            (ws-connection-for-profile (:id member)))))
+                 5000)
+                "the Team-granted subscriber is active")
+          (publish! "team-grant-authorized")
+          (t/is (ws-wait-for! (:received member-ws)
+                              #(= "team-grant-authorized" (:marker %))
+                              5000)
+                "an authorized Team-grant subscriber receives the File event")
+
+          (t/is (= 200
+                   (:status
+                    (rpc client (:cookie owner)
+                         "delete-logos-organization-project-team-grant"
+                         {:project-id project-id :team-id team-id}))))
+          (reset! (:received member-ws) [])
+          (publish! "team-grant-revoked")
+          (t/is (ws-wait-for! (:received owner-ws)
+                              #(= "team-grant-revoked" (:marker %))
+                              5000)
+                "the direct Project Owner still receives the event")
+          (t/is (ws-wait-until!
+                 #(nil? (::ws-server/file-subscription
+                         @(::util-ws/state
+                           (ws-connection-for-profile (:id member)))))
+                 5000)
+                "the revoked Team subscription is removed after recheck")
+          (t/is (not-any? #(= "team-grant-revoked" (:marker %))
+                          @(:received member-ws))
+                "a revoked Team-grant subscriber gets no new event")
+          (finally
+            (ws-close! owner-ws)
+            (ws-close! member-ws)))))))
 
 (t/deftest websocket-subscription-and-revocation
   (let [client   (http-client)

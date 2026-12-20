@@ -274,11 +274,11 @@
                (assoc ::db/pool th/*pool*)
                (assoc ::rpc/profile-id attacker-pid)
                (assoc ::bfc/ids #{victim-file-id}))
-           {:file-id (:id attacker) :type :include-libraries}))
+           {:file-id (:file-id attacker) :type :include-libraries}))
 
         (let [access-fn (::bfc/library-access-fn @captured)]
           (t/is (fn? access-fn) "command must attach a library access predicate")
-          (t/is (false? (access-fn victim-file-id))
+          (t/is (not (access-fn victim-file-id))
                 "predicate must reject a library the caller cannot read")
           (t/is (true? (access-fn (:file-id attacker)))
                 "predicate must accept a library the caller can read"))))))

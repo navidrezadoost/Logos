@@ -106,7 +106,9 @@
    ::sm/params schema:export-binfile}
   [cfg {:keys [::rpc/profile-id file-id] :as params}]
   (files/check-read-permissions! cfg profile-id file-id)
-  (sse/response (partial export-binfile cfg params)))
+  (sse/response (partial export-binfile
+                         (assoc cfg ::rpc/profile-id profile-id)
+                         params)))
 
 ;; --- Command: import-binfile
 
