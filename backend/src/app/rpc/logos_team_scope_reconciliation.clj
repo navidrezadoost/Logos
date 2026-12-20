@@ -5,6 +5,7 @@
 (ns app.rpc.logos-team-scope-reconciliation
   "Read-only reconciliation of local Team grants and Nitrate organization scope."
   (:require
+   [app.common.exceptions :as ex]
    [app.common.logging :as l]
    [app.db :as db]
    [app.nitrate :as nitrate]
@@ -13,23 +14,43 @@
 (def ^:private default-limit 1000)
 (def ^:private classifications #{:match :mismatch :unknown :error})
 
+(defn- normalize-limit
+  [limit]
+  (cond
+    (nil? limit) default-limit
+    (not (integer? limit))
+    (ex/raise :type :validation
+              :code :invalid-reconciliation-limit
+              :hint "limit must be an integer between 1 and 1000")
+    (<= limit 0)
+    (ex/raise :type :validation
+              :code :invalid-reconciliation-limit
+              :hint "limit must be an integer between 1 and 1000")
+    (> limit default-limit)
+    (ex/raise :type :validation
+              :code :invalid-reconciliation-limit
+              :hint "limit must be an integer between 1 and 1000")
+    :else limit))
+
 (def ^:private sql:active-grants
   "SELECT g.id AS grant_id,
           g.project_id,
           g.organization_id AS project_organization_id,
-          p.deleted_at AS project_deleted_at,
-          CASE WHEN p.deleted_at IS NULL THEN 'active' ELSE 'deleted' END
-            AS project_state,
-          o.status AS organization_status,
+          CASE WHEN p.id IS NULL THEN 'missing'
+               WHEN p.deleted_at IS NULL THEN 'active'
+               ELSE 'deleted' END AS project_state,
+          CASE WHEN o.id IS NULL THEN NULL ELSE o.status END
+            AS organization_status,
           g.team_id,
-          CASE WHEN t.deleted_at IS NULL THEN 'active' ELSE 'deleted' END
-            AS team_state,
+          CASE WHEN t.id IS NULL THEN 'missing'
+               WHEN t.deleted_at IS NULL THEN 'active'
+               ELSE 'deleted' END AS team_state,
           g.status AS grant_status
      FROM logos_project_team_grant AS g
-     JOIN project AS p
+     LEFT JOIN project AS p
        ON (p.id = g.project_id AND p.organization_id = g.organization_id)
-     JOIN logos_organization AS o ON (o.id = p.organization_id)
-     JOIN team AS t ON (t.id = g.team_id)
+     LEFT JOIN logos_organization AS o ON (o.id = g.organization_id)
+     LEFT JOIN team AS t ON (t.id = g.team_id)
     WHERE g.status = 'active'
     ORDER BY g.project_id, g.team_id, g.id
     LIMIT ?")
@@ -38,116 +59,138 @@
   "SELECT g.id AS grant_id,
           g.project_id,
           g.organization_id AS project_organization_id,
-          p.deleted_at AS project_deleted_at,
-          CASE WHEN p.deleted_at IS NULL THEN 'active' ELSE 'deleted' END
-            AS project_state,
-          o.status AS organization_status,
+          CASE WHEN p.id IS NULL THEN 'missing'
+               WHEN p.deleted_at IS NULL THEN 'active'
+               ELSE 'deleted' END AS project_state,
+          CASE WHEN o.id IS NULL THEN NULL ELSE o.status END
+            AS organization_status,
           g.team_id,
-          CASE WHEN t.deleted_at IS NULL THEN 'active' ELSE 'deleted' END
-            AS team_state,
+          CASE WHEN t.id IS NULL THEN 'missing'
+               WHEN t.deleted_at IS NULL THEN 'active'
+               ELSE 'deleted' END AS team_state,
           g.status AS grant_status
      FROM logos_project_team_grant AS g
-     JOIN project AS p
+     LEFT JOIN project AS p
        ON (p.id = g.project_id AND p.organization_id = g.organization_id)
-     JOIN logos_organization AS o ON (o.id = p.organization_id)
-     JOIN team AS t ON (t.id = g.team_id)
+     LEFT JOIN logos_organization AS o ON (o.id = g.organization_id)
+     LEFT JOIN team AS t ON (t.id = g.team_id)
     WHERE g.status = 'active'
       AND g.project_id = ?
     ORDER BY g.project_id, g.team_id, g.id
     LIMIT ?")
 
 (defn get-active-grants
-  "Read active local grants and lifecycle states, bounded by `limit`."
+  "Read active grants and lifecycle states with a bounded lookahead.
+
+  The result contains at most `limit` rows and records whether the extra
+  lookahead row existed."
   [cfg {:keys [project-id limit]}]
-  (let [limit (min (max 1 (or limit default-limit)) default-limit)
+  (let [limit (normalize-limit limit)
         sql (if project-id sql:active-grant-by-project sql:active-grants)
-        params (if project-id [sql project-id limit] [sql limit])]
-    (db/exec! cfg params)))
+        params (if project-id [sql project-id (inc limit)] [sql (inc limit)])
+        rows (db/exec! cfg params)]
+    {:rows (take limit rows)
+     :truncated? (> (count rows) limit)}))
 
 (defn get-nitrate-scopes
-  "Read Team organization scope through the existing Nitrate client."
+  "Read Team organization scope through the existing Nitrate client.
+
+  The result distinguishes a service failure from a successful response that
+  omitted a Team. Malformed entries are retained as typed per-Team errors."
   [cfg profile-id team-ids]
   (try
-    (into {}
-          (keep (fn [{:keys [id organization]}]
-                  (when id
-                    [id {:organization-id (:id organization)
-                         :organization-status (:status organization)}])))
-          (nitrate/call cfg :get-teams-organizations
-                        {::rpc/profile-id profile-id
-                         :team-ids (vec team-ids)}))
+    {:status :ok
+     :scopes
+     (into {}
+           (map (fn [team]
+                  (let [team-id (:id team)
+                        organization (:organization team)]
+                    [team-id
+                     (if (and team-id (map? organization) (:id organization))
+                       {:status :ok
+                        :organization-id (:id organization)
+                        :organization-status (:status organization)}
+                       {:status :error
+                        :reason :nitrate-scope-invalid})])))
+           (nitrate/call cfg :get-teams-organizations
+                         {::rpc/profile-id profile-id
+                          :team-ids (vec team-ids)}))}
     (catch Exception cause
       (l/warn :hint "unable to read Nitrate Team scope for reconciliation"
               :cause cause)
-      ::nitrate-error)))
+      {:status :error :reason :nitrate-unavailable})))
 
 (defn- classify
-  [row scope]
-  (cond
-    (not= "active" (:grant-status row))
-    {:classification :error :reason :local-grant-not-active}
+  [row nitrate-result]
+  (let [scope (get-in nitrate-result [:scopes (:team-id row)])]
+    (cond
+      (= "missing" (:project-state row))
+      {:classification :error :reason :project-missing}
 
-    (not= "active" (:project-state row))
-    {:classification :unknown :reason :project-not-active}
+      (= "deleted" (:project-state row))
+      {:classification :unknown :reason :project-not-active}
 
-    (not= "active" (:organization-status row))
-    {:classification :unknown :reason :project-organization-not-active}
+      (nil? (:organization-status row))
+      {:classification :error :reason :project-organization-missing}
 
-    (not= "active" (:team-state row))
-    {:classification :unknown :reason :team-not-active}
+      (not= "active" (:organization-status row))
+      {:classification :unknown :reason :project-organization-not-active}
 
-    (= ::nitrate-error scope)
-    {:classification :unknown :reason :nitrate-unavailable}
+      (= "missing" (:team-state row))
+      {:classification :error :reason :team-missing}
 
-    (nil? scope)
-    {:classification :unknown :reason :nitrate-team-scope-missing}
+      (= "deleted" (:team-state row))
+      {:classification :unknown :reason :team-not-active}
 
-    (nil? (:organization-id scope))
-    {:classification :error :reason :nitrate-scope-invalid}
+      (= :error (:status nitrate-result))
+      {:classification :unknown :reason (:reason nitrate-result)}
 
-    (not= "active" (:organization-status scope))
-    {:classification :unknown :reason :nitrate-organization-not-active}
+      (nil? scope)
+      {:classification :unknown :reason :nitrate-team-scope-missing}
 
-    (= (:project-organization-id row) (:organization-id scope))
-    {:classification :match}
+      (= :error (:status scope))
+      {:classification :error :reason (:reason scope)}
 
-    :else
-    {:classification :mismatch :reason :organization-id-differs}))
+      (not= "active" (:organization-status scope))
+      {:classification :unknown :reason :nitrate-organization-not-active}
+
+      (= (:project-organization-id row) (:organization-id scope))
+      {:classification :match}
+
+      :else
+      {:classification :mismatch :reason :organization-id-differs})))
 
 (defn reconcile
-  "Classify bounded local grant rows against a map of Nitrate Team scopes.
-
-  The function is pure and accepts pre-fetched data so tests can model timeout,
-  rejection, missing scope, and different-organization responses without
-  pretending that a licensed Nitrate mutation occurred."
-  ([rows nitrate-scopes]
-   (reconcile rows nitrate-scopes {}))
-  ([rows nitrate-scopes {:keys [limit] :or {limit default-limit}}]
-   (let [bounded (take (min (max 1 limit) default-limit) rows)
+  "Classify bounded local grant rows against typed Nitrate scope data."
+  ([rows nitrate-result]
+   (reconcile rows nitrate-result {}))
+  ([rows nitrate-result {:keys [limit truncated?] :as options}]
+   (let [limit (normalize-limit limit)
+         bounded (take limit rows)
          records (mapv (fn [row]
                          (merge (select-keys row [:grant-id :project-id :team-id
                                                   :project-organization-id
                                                   :project-state
                                                   :organization-status
                                                   :team-state])
-                                (classify row (get nitrate-scopes (:team-id row)))))
+                                (classify row nitrate-result)))
                        bounded)
          summary (frequencies (map :classification records))]
      {:summary (merge {:match 0 :mismatch 0 :unknown 0 :error 0}
                       (select-keys summary classifications))
       :records records
-      :truncated? (> (count rows) (count records))})))
+      :truncated? (boolean truncated?)})))
 
 (defn get-report
   "Run an explicit, bounded read-only reconciliation report.
 
-  `profile-id` is used only by the existing Nitrate client for its read request;
-  this function never writes to PostgreSQL or Nitrate."
-  [cfg {:keys [profile-id limit] :as params}]
-  (let [limit (min (max 1 (or limit default-limit)) default-limit)
-        rows (get-active-grants cfg (assoc params :limit limit))
+  This helper is not exposed as an RPC or HTTP endpoint. `profile-id` is used
+  only by the existing Nitrate client for its read request."
+  [cfg {:keys [profile-id] :as params}]
+  (let [{:keys [rows truncated?]} (get-active-grants cfg params)
         team-ids (distinct (map :team-id rows))
-        scopes (if (seq team-ids)
-                 (get-nitrate-scopes cfg profile-id team-ids)
-                 {})]
-    (reconcile rows scopes {:limit limit})))
+        nitrate-result (if (seq team-ids)
+                         (get-nitrate-scopes cfg profile-id team-ids)
+                         {:status :ok :scopes {}})]
+    (reconcile rows nitrate-result {:limit (or (:limit params) default-limit)
+                                    :truncated? truncated?})))

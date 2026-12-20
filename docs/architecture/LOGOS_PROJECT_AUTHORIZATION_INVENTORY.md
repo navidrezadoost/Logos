@@ -544,3 +544,23 @@ object-storage URLs remain outside application revocation control until expiry.
   bounded output, and batched lookup behavior. Live licensed scope lookup,
   move/detach, cross-store atomicity, and explicit Team-grant-versus-Merge
   serialization remain unproven. Team-derived runtime access stays disabled.
+
+## R13 reconciliation correction
+
+- Nitrate service failures now use a typed result and classify every affected
+  grant as `UNKNOWN / nitrate-unavailable`; successful empty responses keep
+  `UNKNOWN / nitrate-team-scope-missing`; malformed scope is
+  `ERROR / nitrate-scope-invalid`.
+- Local reconciliation uses left joins and reports missing Project,
+  Organization, or Team references as explicit errors. Deleted Projects and
+  Teams and inactive Organizations remain uncertain and fail closed.
+- Database reads use a validated limit from 1 through 1,000 and query one
+  lookahead row. The report returns at most the requested limit and sets
+  `truncated?` only when the extra row exists. Revoked grants remain excluded.
+- The helper is not an RPC or HTTP endpoint. It has no trusted public caller;
+  direct operator invocation must occur through trusted backend tooling. No
+  public caller-supplied profile id can inventory grants.
+- R13 passed 9 tests / 35 assertions for the reconciliation namespace, including
+  real PostgreSQL execution with migration 0170. The existing Project
+  permission suite passed 10 tests / 47 assertions. Team-derived runtime access
+  remains disabled.

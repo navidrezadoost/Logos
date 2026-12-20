@@ -1,6 +1,6 @@
 # LOGOS R12 Nitrate Readiness and Safe Scope Reconciliation Report
 
-**Reference:** GitHub Issue #149
+**Reference:** GitHub Issue #150
 **Branch:** `development`
 **Baseline:** `89fa15f9bd022a5b70a4f1315da784b19c08cf27`
 **Execution mode:** Read-only verification and local diagnostic
@@ -108,3 +108,30 @@ and lint evidence.
 
 No frontend changes, schema migrations, activation-code submissions, license
 writes, remote changes, branches, issues, or Pull Requests were created.
+
+
+## R13 correction note
+
+R13 corrected the original reconciliation helper without changing its read-only
+contract. Nitrate failures now remain typed service failures and classify every
+affected grant as `UNKNOWN / nitrate-unavailable`; missing successful Team data
+remains `UNKNOWN / nitrate-team-scope-missing`; malformed scope is
+`ERROR / nitrate-scope-invalid`; inactive external Organizations remain
+`UNKNOWN`; and organization differences remain `MISMATCH`.
+
+The PostgreSQL query now uses bounded `limit + 1` lookahead and left joins, so
+revoked grants are excluded by status while deleted Projects, inactive
+Organizations, deleted Teams, and missing local references are surfaced with
+explicit lifecycle classifications. Limit values are validated from 1 through
+1,000.
+
+R13 evidence is separate from the R12 unit result: 9 tests / 35 assertions
+passed, including real PostgreSQL execution on a disposable database with
+migration 0170, Project filtering, deterministic order, revoked-row exclusion,
+lookahead truncation, missing local-reference classification, and a controlled
+Nitrate exception through the actual `get-report` path. The existing Project
+permission suite passed 10 tests / 47 assertions.
+
+The helper is not registered as an RPC or HTTP endpoint. It has no trusted public
+caller; operator use requires direct trusted backend tooling. A caller-supplied
+profile id therefore cannot expose a public inventory endpoint.
