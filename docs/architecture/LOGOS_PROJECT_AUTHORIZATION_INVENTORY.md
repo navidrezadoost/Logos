@@ -435,6 +435,47 @@ Issue #150 increment.
   not authorize enabling it in production or approve the proposed multiple-
   Team role precedence.
 
+## R9 bounded concurrency and Nitrate qualification
+
+- **Merge after revocation commits:** Proven with real PostgreSQL connections.
+  CF3 C1 and C3 denied direct and approved Main merges after the grant was
+  demoted before the merge acquired its Project lock. No merge ledger row,
+  target revision, snapshot, or activity mutation was committed.
+- **Merge acquires authority before revocation:** Proven with real PostgreSQL
+  connections. CF3 C2, C3b, and C5 showed the grant writer waiting behind the
+  merge's shared Project lock; the authorized merge committed first and the
+  later writer completed. No deadlock was observed.
+- **Team membership and writer serialization:** Proven at the PostgreSQL
+  boundary by CF7. Team writer tests passed 11 tests / 76 assertions. Lock
+  graph passed 1 / 3 and lock-order passed 2 / 2, with no new `40P01`.
+- **Isolation and diagnostics:** The disposable PostgreSQL service reported
+  `READ COMMITTED` and version `18.7`. CF3 used a 1500 ms lock timeout for
+  blocked writer probes; CF7 used a 200 ms deadlock timeout where applicable.
+  These results prove the observed PostgreSQL serialization only.
+- **Nitrate move or detach with active grants:** The production path locks all
+  active Project rows and rejects a scope change with
+  `:team-has-active-project-grants` before calling Nitrate. No real isolated
+  Nitrate service was available in this environment, so move, detach, timeout,
+  rejection, unavailable-service, partial-failure, retry, and idempotency
+  cases remain unverified as distributed integration tests.
+- **Cross-store consistency:** PostgreSQL and Nitrate do not share a
+  transaction. The code fails closed when the Nitrate call fails before the
+  PostgreSQL transaction commits, but it does not prove atomic rollback if
+  Nitrate succeeds and the later PostgreSQL commit fails. The required
+  recovery path is operational reconciliation of Team scope and active
+  Project grants; no distributed atomicity claim is made.
+- **Required security outcome:** The resolver rechecks current Team scope and
+  membership for content authorization. A stale Team grant cannot authorize a
+  Project after the resolver observes that Nitrate moved or detached the Team,
+  but this live cross-store transition remains untested.
+
+The R9 suites ran on JDK 27 with disposable PostgreSQL 18.7 and Valkey 9.
+Successful logs are stored under `/tmp/logos-r9-`. The host `rpc-font-test`
+run remains environment-limited because the host lacks `woff2sfnt` and
+`sfnt2woff`; the supported-container result from R8 remains the authoritative
+font result. Team-derived runtime access remains disabled, and the proposed
+Team-role precedence remains unapproved.
+
 ## Audit conclusion
 
 R8 closes the previous host-tooling gap and adds privacy checks for boolean,
