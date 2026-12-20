@@ -524,3 +524,23 @@ stated boundaries, while explicit `logos_project_team_grant` revocation versus
 Merge and live Nitrate move/detach behavior remain unproven. The Team-grant
 gate stays disabled pending CTO review. Previously issued signed
 object-storage URLs remain outside application revocation control until expiry.
+
+## R12 read-only Nitrate reconciliation
+
+- **Supported license route:** The checkout exposes an operator activation-code
+  request and redemption flow through `app.rpc.commands.nitrate`, backed by the
+  existing `app.nitrate` client. No activation code, isolated license manager,
+  or test license is present in this repository or disposable environment.
+  Licensed Nitrate mutations therefore remain BLOCKED.
+- **Reconciliation diagnostic:**
+  `app.rpc.logos-team-scope-reconciliation/get-report` is a bounded, explicit,
+  read-only operator diagnostic. It compares active
+  `logos_project_team_grant` rows and Project/Organization/Team lifecycle state
+  with one batched Nitrate Team-to-Organization read. It reports MATCH,
+  MISMATCH, UNKNOWN, or ERROR, redacts credentials and response bodies, and
+  keeps the existing permissions resolver as the authorization boundary.
+- **R12 evidence:** 4 focused tests / 9 assertions passed for matching,
+  mismatching, missing and invalid scope, inactive external Organizations,
+  bounded output, and batched lookup behavior. Live licensed scope lookup,
+  move/detach, cross-store atomicity, and explicit Team-grant-versus-Merge
+  serialization remain unproven. Team-derived runtime access stays disabled.
