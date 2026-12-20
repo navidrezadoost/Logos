@@ -71,39 +71,56 @@
   (System/getenv "PENPOT_P016_HTTP_EXPECTED_REDIS_URI"))
 (def ^:private base-uri (str "http://127.0.0.1:" http-port))
 
+(defn isolated-target-config-valid?
+  "Return true only for a fully declared disposable HTTP test target."
+  [{:keys [disposable? authorized-database-uri database-uri
+           expected-redis-uri redis-uri test-redis-uri expected-database
+           expected-postgres-port]}]
+  (let [database-uri* (try (some-> database-uri URI.)
+                           (catch Exception _ nil))]
+    (boolean
+     (and (= "true" disposable?)
+          (string? database-uri)
+          (= authorized-database-uri database-uri)
+          (string? expected-redis-uri)
+          (string? redis-uri)
+          (= expected-redis-uri redis-uri)
+          (= test-redis-uri redis-uri)
+          (string? expected-database)
+          (pos? (or expected-postgres-port 0))
+          (= expected-database
+             (some-> database-uri* .getPath (str/replace #"^/" "")))
+          (= expected-postgres-port
+             (some-> database-uri* .getPort))))))
+
 (defn- validate-isolated-target!
   "Check the explicit disposable target before startup can run migrations or
   destructive HTTP fixtures."
   []
-  (let [authorized-uri (System/getenv "PENPOT_TEST_DATABASE_URI")]
-    (when-not (and (= "true" (System/getenv "PENPOT_TEST_DATABASE_DISPOSABLE"))
-                   (string? db-uri)
-                   (= authorized-uri db-uri)
-                   (string? expected-redis-uri)
-                   (string? redis-uri)
-                   (= expected-redis-uri redis-uri)
-                   (= (System/getenv "PENPOT_TEST_REDIS_URI") redis-uri)
-                   (some? expected-database)
-                   (pos? (or expected-postgres-port 0))
-                   (= expected-database
-                      (some-> db-uri (URI.) .getPath (str/replace #"^/" "")))
-                   (= expected-postgres-port
-                      (some-> db-uri (URI.) .getPort)))
-      (throw (ex-info "Handoff HTTP tests require an explicitly authorized matching disposable database and Valkey URI"
-                      {:code :test-target-not-authorized})))
-    (with-open [conn (DriverManager/getConnection (str "jdbc:" db-uri)
-                                                  db-username db-password)
-                stmt (.createStatement conn)
-                rs (.executeQuery stmt
-                                  "SELECT current_database() AS database,
+  (when-not (isolated-target-config-valid?
+             {:disposable? (System/getenv "PENPOT_TEST_DATABASE_DISPOSABLE")
+              :authorized-database-uri (System/getenv "PENPOT_TEST_DATABASE_URI")
+              :database-uri db-uri
+              :expected-redis-uri expected-redis-uri
+              :redis-uri redis-uri
+              :test-redis-uri (System/getenv "PENPOT_TEST_REDIS_URI")
+              :expected-database expected-database
+              :expected-postgres-port expected-postgres-port})
+    (throw (ex-info "Handoff HTTP tests require an explicitly authorized matching disposable database and Valkey URI"
+                    {:code :test-target-not-authorized})))
+  (with-open [conn (DriverManager/getConnection (str "jdbc:" db-uri)
+                                                db-username db-password)
+              stmt (.createStatement conn)
+              rs (.executeQuery stmt
+                                "SELECT current_database() AS database,
                                           current_user AS username,
                                           inet_server_port() AS port")]
-      (when-not (.next rs)
-        (throw (ex-info "Could not verify the Handoff HTTP database identity" {})))
-      (th/assert-test-database-authorization!
-       (.getString rs "database")
-       (.getString rs "username")
-       (.getInt rs "port")))))
+    (when-not (.next rs)
+      (throw (ex-info "Could not verify the Handoff HTTP database identity" {})))
+    (th/assert-test-database-authorization!
+     (.getString rs "database")
+     (.getString rs "username")
+     (.getInt rs "port"))))
 
 (def ^:private review-flags
   [:enable-quotes

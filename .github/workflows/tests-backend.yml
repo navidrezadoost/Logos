@@ -88,7 +88,7 @@ jobs:
 
       - name: Wait for test services
         env:
-          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
           PENPOT_TEST_DATABASE_USERNAME: penpot_test
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
         run: |
@@ -134,10 +134,13 @@ jobs:
           PENPOT_FLAGS: "enable-backend-asserts"
           PENPOT_TEST_DATABASE_DISPOSABLE: "true"
           PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
-          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
           PENPOT_TEST_DATABASE_USERNAME: penpot_test
           PENPOT_TEST_DATABASE_PASSWORD: penpot_test
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
+          PENPOT_P016_HTTP_EXPECTED_DATABASE: "penpot_ci_qa1"
+          PENPOT_P016_HTTP_EXPECTED_DATABASE_PORT: "5432"
+          PENPOT_P016_HTTP_EXPECTED_REDIS_URI: "redis://redis/1"
 
         run: |
           mkdir -p /tmp/penpot
@@ -147,7 +150,7 @@ jobs:
       - name: Report safe Clojure connection diagnostics
         if: failure()
         env:
-          PENPOT_TEST_DATABASE_URI: "postgresql://postgres/penpot_ci_qa1"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
         run: |
           python3 - <<'PYCODE'
