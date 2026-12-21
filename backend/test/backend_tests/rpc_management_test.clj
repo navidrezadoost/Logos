@@ -657,6 +657,17 @@
         (t/is (= 5 (count events)))
         (t/is (= :end (first (last events))))))))
 
+(t/deftest clone-template-rejects-unauthorized-profile
+  (let [owner     (th/create-profile* 1 {:is-active true})
+        requester (th/create-profile* 2 {:is-active true})
+        project   (th/create-project* 1 {:team-id (:default-team-id owner)
+                                         :profile-id (:id owner)})
+        out       (th/command! {::th/type :clone-template
+                                ::rpc/profile-id (:id requester)
+                                :project-id (:id project)
+                                :template-id "test"})]
+    (t/is (th/ex-of-type? (:error out) :not-found))))
+
 (t/deftest get-list-of-buitin-templates
   (let [prof (th/create-profile* 1 {:is-active true})
         data {::th/type :get-builtin-templates

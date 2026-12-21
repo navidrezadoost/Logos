@@ -599,7 +599,8 @@
         project  (db/get-by-id pool :project project-id
                                {:columns [:id :team-id]})
         _        (proj/check-edition-permissions! pool profile-id project-id)
-        team     (db/get-by-id pool :team (:team-id project))
+        team     (-> (db/get-by-id pool :team (:team-id project))
+                     (teams/decode-row))
 
         cfg      (-> cfg
                      (assoc ::bfc/project-id project-id)
