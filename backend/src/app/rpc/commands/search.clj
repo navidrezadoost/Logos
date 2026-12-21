@@ -51,6 +51,16 @@
         and p.team_id = ?
         and p.deleted_at is null
         and g.status = 'active'
+     union
+     select p.*
+       from project as p
+      inner join logos_organization_member as om
+         on (om.organization_id = p.organization_id
+             and om.profile_id = ?)
+      where p.team_id = ?
+        and p.deleted_at is null
+        and om.membership_status = 'active'
+        and om.role in ('organization-owner', 'organization-admin')
    )
    select distinct
           f.id,
@@ -76,6 +86,11 @@
             and (exists (select 1 from project_profile_rel as pgrant
                           where pgrant.project_id = pr.id
                             and pgrant.profile_id = ?)
+                 or exists (select 1 from logos_organization_member as om
+                             where om.organization_id = pr.organization_id
+                               and om.profile_id = ?
+                               and om.membership_status = 'active'
+                               and om.role in ('organization-owner', 'organization-admin'))
                  or exists (select 1 from logos_project_team_grant as g
                              join team_profile_rel as tpr
                                on (tpr.team_id = g.team_id and tpr.profile_id = ?)
@@ -90,7 +105,8 @@
                              profile-id team-id
                              profile-id team-id
                              profile-id team-id
-                             search-term profile-id profile-id])
+                             profile-id team-id
+                             search-term profile-id profile-id profile-id])
         project-ids (into [] (comp (filter :organization-id) (map :project-id)) rows)
         allowed (perms/get-organization-project-permissions-bulk
                  conn profile-id project-ids)]

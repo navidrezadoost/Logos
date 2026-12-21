@@ -10,7 +10,7 @@ owner/admin flags. Main Merge requires direct Project edit authority.
 | Project list/read | `projects.clj:189-275`, `permissions.clj:408-450` | Direct, governance, test-only Team | Active Organization only; deleted hidden | `rpc_organization_project_permissions_test`, P0011B | Covered locally; P0011B hosted pending |
 | Organization Project bulk list | `projects.clj:409-470`, `permissions.clj:340-405` | Same resolver as single resource | Active Organization; deleted hidden | R34 permissions tests, Main Merge fixtures | Covered locally |
 | File read and project file list | `files.clj:410-610` | File resolver and Project resolver | Deleted Project/File hidden | `rpc_file_test`, R34 permissions tests | Covered locally |
-| Search | `search.clj:16-119` | Team read gate, then Project bulk resolver | Deleted files/projects filtered | `rpc_file_test` (3 tests), P0011B search cases | Candidate gap: initial CTE does not select governance-only profiles before bulk filtering |
+| Search | `search.clj:16-128` | Team read gate, governance/direct/Team candidate CTE, then Project bulk resolver | Deleted files/projects filtered | `rpc_file_test`, P0011B governance search case | Corrected and validated locally; hosted validation pending |
 | Comments and unread counts | `comments.clj:248-410` | `files/check-comment-permissions!` plus Project bulk filtering | Deleted Project/File hidden | `rpc_comment_test`, P0011B comment cases | Covered for direct/revocation; governance HTTP coverage pending |
 | Assets by object ID | `http/assets.clj:220-350` | File-derived authorization; Team fonts use Team scope | Deleted object and missing association return 404 | P0011B asset cases, HTTP asset tests | Covered locally for negative access |
 | File thumbnails/previews | `files_thumbnails.clj:79-430`, `http/assets.clj:413-485` | File read at object association boundary | Deleted/mismatched association denied | `rpc_file_thumbnails_test`, HTTP asset tests | Covered locally; signed URL expiry not tested |
@@ -28,11 +28,11 @@ owner/admin flags. Main Merge requires direct Project edit authority.
 
 1. The direct-grant precedence correction from R35 is used by single and bulk
    Project permission resolution. Main Merge and Branch Review regressions pass.
-2. `search-files` has a source-level candidate gap: its initial `projects` CTE
-   selects Team members, direct Project grants and Team grants. It does not
-   select an active Organization Owner/Admin who has no direct Project row.
-   The later bulk resolver cannot restore a row that the CTE did not return.
-   P0011B PostgreSQL 18 execution is required before changing this query.
+2. `search-files` now adds active Organization Owner/Admin candidates before
+   bulk permission resolution and repeats the governance predicate at the
+   final Organization Project boundary. A PostgreSQL 18 P0011B regression
+   proves Owner and Admin visibility without direct Project rows and confirms
+   that removed governance membership is denied.
 3. WebSocket authorization is checked at connection/subscription boundaries;
    immediate revocation of an already-open session is not established.
 4. Signed URL invalidation is not claimed. Existing object handlers check the
@@ -47,7 +47,7 @@ owner/admin flags. Main Merge requires direct Project edit authority.
 - Role and Organization permissions: 20 tests, 91 assertions, 0 failures.
 - CF6 probe: 1 test, 9 assertions, 0 failures.
 - Native permission/export: 8 tests, 39 assertions, 0 failures.
-- Search focused tests: 3 tests, 6 assertions, 0 failures.
+- Search focused tests: 4 tests, 9 assertions, 0 failures in the P0011B suite.
 
 The counts above are local disposable-service runs. They do not replace hosted
 Shared Backend, P0011B PostgreSQL 18, or P014A HTTP validation.

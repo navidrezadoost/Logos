@@ -197,6 +197,41 @@
                                           WHERE project_id = ? AND profile_id = ?"
                                         (:id project) (:id editor)])))))))))
 
+(t/deftest p0011b-search-includes-organization-governance-access
+  (let [{:keys [owner outsider team org project file]} (fresh-state!)]
+    ;; The Organization admin is a Team viewer, so the Search RPC's Team
+    ;; boundary is satisfied without granting Project access or edit rights.
+    (th/create-team-role* {:team-id (:id team)
+                           :profile-id (:id outsider)
+                           :role :viewer})
+    (with-conn
+      (fn [conn]
+        (db/insert! conn :logos-organization-member
+                    {:id (uuid/next)
+                     :organization-id (:id org)
+                     :profile-id (:id outsider)
+                     :role "organization-admin"
+                     :membership-status "active"})
+        (t/is (zero? (:n (db/exec-one! conn
+                                       ["SELECT count(*) AS n FROM project_profile_rel
+                                         WHERE project_id = ? AND profile_id = ?"
+                                        (:id project) (:id outsider)]))))
+        (db/exec-one! conn ["DELETE FROM project_profile_rel
+                              WHERE project_id = ? AND profile_id = ?"
+                            (:id project) (:id owner)])
+        (t/is (= [(:id file)]
+                 (mapv :id (search/search-files conn (:id owner) (:id team)
+                                                (:name file)))))
+        (t/is (= [(:id file)]
+                 (mapv :id (search/search-files conn (:id outsider) (:id team)
+                                                (:name file)))))
+        (db/exec-one! conn ["UPDATE logos_organization_member
+                              SET membership_status = 'removed'
+                            WHERE organization_id = ? AND profile_id = ?"
+                            (:id org) (:id outsider)])
+        (t/is (empty? (search/search-files conn (:id outsider) (:id team)
+                                           (:name file))))))))
+
 (t/deftest p0011b-grants-scope-lifecycle-and-negative-access
   (let [{:keys [owner editor outsider team org project file]} (fresh-state!)]
     (with-conn
@@ -321,28 +356,27 @@
                                         conn (db/get conn :project {:id project-id}))
                                        (catch clojure.lang.ExceptionInfo e e))))))
 
-            ;; Removing the owner grant closes every scoped read path.
-            (db/exec-one! conn ["DELETE FROM project_profile_rel
-                                WHERE project_id = ? AND profile_id = ?"
-                                project-id profile-id])
-            (t/is (not (projects/has-read-permissions? conn profile-id project-id)))
+            ;; Organization governance keeps the owner readable; an unrelated
+            ;; profile without a direct grant remains denied.
+            (t/is (true? (projects/has-read-permissions? conn profile-id project-id)))
+            (t/is (not (projects/has-read-permissions? conn external-id project-id)))
             (t/is (not (perms/has-team-asset-read-permissions?
-                        conn profile-id team-id)))
+                        conn external-id team-id)))
             (t/is (not-any? #(= file-id (:file-id %))
-                            (get-threads conn profile-id file-id)))
+                            (get-threads conn external-id file-id)))
             (t/is (not-any? #(= file-id (:file-id %))
-                            (get-unread conn profile-id team-id)))
+                            (get-unread conn external-id team-id)))
             (t/is (denied? #(projects/check-read-permissions!
-                             conn profile-id project-id)))
+                             conn external-id project-id)))
             (t/is (denied? #(files/check-edition-permissions!
-                             conn profile-id file-id)))
+                             conn external-id file-id)))
 
             ;; The by-id asset handler follows the same Project grant boundary.
             (let [asset-id (uuid/next)
                   asset (with-meta {:id asset-id :backend :s3}
                           {:bucket "file-data" :file-id file-id})
                   cfg {::sto/storage {::db/pool conn} ::mtx/metrics nil}
-                  request {::session/profile-id profile-id
+                  request {::session/profile-id external-id
                            :path-params {:id (str asset-id)}}
                   fetch (fn []
                           (with-redefs [sto/get-object (fn [_ _] asset)
@@ -351,18 +385,18 @@
                                         mtx/run! (fn [& _] nil)]
                             (assets/objects-handler cfg request)))]
               (t/is (= 404 (::yres/status (fetch))))
-              (teams/create-project-role conn profile-id project-id :viewer)
+              (teams/create-project-role conn external-id project-id :viewer)
               (t/is (contains? #{200 307} (::yres/status (fetch))))
               (db/exec-one! conn ["DELETE FROM project_profile_rel
                                   WHERE project_id = ? AND profile_id = ?"
-                                  project-id profile-id])
+                                  project-id external-id])
               (t/is (= 404 (::yres/status (fetch)))))
             (t/is (not-any? #(= project-id (:id %))
-                            (projects/get-projects conn profile-id team-id)))
+                            (projects/get-projects conn external-id team-id)))
             (t/is (not-any? #(= file-id (:id %))
-                            (files/get-team-recent-files conn profile-id team-id)))
+                            (files/get-team-recent-files conn external-id team-id)))
             (t/is (not-any? #(= file-id (:id %))
-                            (search/search-files conn profile-id team-id file-name)))
+                            (search/search-files conn external-id team-id file-name)))
 
             ;; Native projects remain valid, while direct grants work without
             ;; Team membership and Team membership alone remains insufficient.
@@ -408,8 +442,8 @@
                                 WHERE id = ?" file-id])
             (t/is (some #(= file-id (:id %))
                         (files/get-team-deleted-files conn external-id team-id)))
-            (t/is (not-any? #(= file-id (:id %))
-                            (files/get-team-deleted-files conn profile-id team-id)))
+            (t/is (some #(= file-id (:id %))
+                        (files/get-team-deleted-files conn profile-id team-id)))
             (db/exec-one! conn ["UPDATE file SET deleted_at = NULL WHERE id = ?" file-id])
             (db/exec-one! conn ["UPDATE logos_organization SET status = 'disabled'
                                 WHERE id = ?" org-id])
