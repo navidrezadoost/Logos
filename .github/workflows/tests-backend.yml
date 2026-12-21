@@ -133,6 +133,7 @@ jobs:
           # flag the precondition asserts do not exist in the compiled code
           # and the suite silently stops checking them.
           PENPOT_FLAGS: "enable-backend-asserts"
+          PENPOT_ADMINS: "p017a-admin@example.test"
           PENPOT_TEST_DATABASE_DISPOSABLE: "true"
           PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
           PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
@@ -142,6 +143,14 @@ jobs:
           PENPOT_P016_HTTP_EXPECTED_DATABASE: "penpot_ci_qa1"
           PENPOT_P016_HTTP_EXPECTED_DATABASE_PORT: "5432"
           PENPOT_P016_HTTP_EXPECTED_REDIS_URI: "redis://redis/1"
+          PENPOT_P013C_HTTP_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
+          PENPOT_P013C_HTTP_DATABASE_USERNAME: penpot_test
+          PENPOT_P013C_HTTP_DATABASE_PASSWORD: penpot_test
+          PENPOT_P013C_HTTP_REDIS_URI: "redis://redis/1"
+          PENPOT_P017A_HTTP_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
+          PENPOT_P017A_HTTP_DATABASE_USERNAME: penpot_test
+          PENPOT_P017A_HTTP_DATABASE_PASSWORD: penpot_test
+          PENPOT_P017A_HTTP_REDIS_URI: "redis://redis/1"
 
         run: |
           mkdir -p /tmp/penpot
