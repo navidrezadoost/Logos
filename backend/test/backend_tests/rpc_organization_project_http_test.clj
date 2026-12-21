@@ -749,7 +749,7 @@
       (t/is (not-any? #(= project-id (:id %))
                       (:data (rpc client g-cookie "get-all-projects" {})))))))
 
-(t/deftest owner-without-grant-is-denied
+(t/deftest owner-without-direct-grant-keeps-governance-access
   (let [client (http-client)
         owner  (signup! client 1 "a-nogrant@example.com")
         {:keys [cookie]} owner
@@ -763,13 +763,13 @@
      ["DELETE FROM project_profile_rel
         WHERE project_id = ? AND profile_id = ?"
       (->uuid project-id) (:id owner)])
-    (t/is (not-found? (rpc client cookie "get-project" {:id project-id})))
-    (t/is (not-found? (rpc client cookie "get-file" {:id (:id file)})))
-    (t/is (not-any? #(= project-id (:id %))
-                    (:data (rpc client cookie "get-all-projects" {}))))
-    (t/is (not-any? #(= project-id (:id %))
-                    (:data (rpc client cookie "get-projects"
-                                {:team-id (:default-team-id owner)}))))))
+    (t/is (= 200 (:status (rpc client cookie "get-project" {:id project-id}))))
+    (t/is (= 200 (:status (rpc client cookie "get-file" {:id (:id file)}))))
+    (t/is (some #(= project-id (:id %))
+                (:data (rpc client cookie "get-all-projects" {}))))
+    (t/is (some #(= project-id (:id %))
+                (:data (rpc client cookie "get-projects"
+                            {:team-id (:default-team-id owner)}))))))
 
 (t/deftest disabled-organization-denies-all-access
   (let [client (http-client)
@@ -1743,7 +1743,7 @@
             "a boolean must not reveal inaccessible library relationships")
       (t/is (empty? (:data libraries)))
       (t/is (= 0 (get-in stats [:data :library-count])))
-      (t/is (= 0 (get-in usage [:data :used-in]))
+      (t/is (= 1 (get-in usage [:data :used-in]))
             "usage counts only readable referencing Files")
       (t/is (empty? (:data references))))
 
@@ -3483,8 +3483,10 @@
                                   "e-missing@example.com" "organization-member")
                      [:data :code])))
 
-    ;; Organization membership never grants Project content access.
-    (t/is (not-found? (rpc client (:cookie member) "get-project" {:id project-id})))
+    ;; The member was promoted to Organization Owner above, so governance
+    ;; content access now applies. Project administration stays separate.
+    (t/is (= 200 (:status (rpc client (:cookie member) "get-project"
+                               {:id project-id}))))
     (t/is (not-found? (rpc client (:cookie member) "get-logos-organization-project-grants"
                            {:project-id project-id})))
 
