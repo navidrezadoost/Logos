@@ -126,6 +126,7 @@ jobs:
           clj-kondo --parallel --lint ../common/src/ src/
 
       - name: Tests
+        id: backend-tests
         working-directory: ./backend
         env:
           # `clojure.core/assert` is elided at compile time, so without this
@@ -152,12 +153,39 @@ jobs:
         env:
           PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_ci_qa1"
           PENPOT_TEST_REDIS_URI: "redis://redis/1"
+          TEST_STEP_OUTCOME: ${{ steps.backend-tests.outcome }}
         run: |
+          mkdir -p /tmp/penpot-ci-diagnostics
+          : > /tmp/penpot-ci-diagnostics/summary.txt
           python3 - <<'PYCODE'
           import os
           import re
           from pathlib import Path
           from urllib.parse import urlsplit
+
+          diagnostics_dir = Path('/tmp/penpot-ci-diagnostics')
+          summary_file = diagnostics_dir / 'summary.txt'
+          summary = []
+
+          def emit(line):
+              summary.append(line)
+              print(line)
+
+          def sanitize(value):
+              value = re.sub(
+                  r'(?i)\b(?:postgres(?:ql)?|redis|https?|jdbc):[^\s"\']+',
+                  '<redacted-uri>',
+                  value,
+              )
+              value = re.sub(
+                  r'(?i)\b(?:password|token|secret|authorization|cookie|api[-_]?key)'
+                  r'\s*[:=]\s*[^\s,}]+',
+                  '<redacted-secret>',
+                  value,
+              )
+              return value[:500]
+
+          emit(f"Test step outcome: {os.environ.get('TEST_STEP_OUTCOME', 'unavailable')}")
 
           phase_file = Path('/tmp/penpot-ci-phase')
           allowed_phases = {
@@ -170,7 +198,7 @@ jobs:
           except OSError:
               phase_value = ''
           phase = phase_value if phase_value in allowed_phases else 'unknown'
-          print(f'CI phase: {phase}')
+          emit(f'CI phase: {phase}')
 
           services_file = Path('/tmp/penpot-ci-services')
           allowed_service_states = {
@@ -182,12 +210,12 @@ jobs:
                   service_values = services_file_handle.read(512).splitlines()
           except OSError:
               service_values = []
-          print('Service probe states:')
+          emit('Service probe states:')
           for service_state in service_values:
               if service_state in allowed_service_states:
-                  print(f'  {service_state}')
+                  emit(f'  {service_state}')
           if not service_values:
-              print('  unavailable')
+              emit('  unavailable')
 
           allowed_endpoints = {
               'PENPOT_TEST_DATABASE_URI': ('postgresql', 'postgres', 5432),
@@ -208,9 +236,9 @@ jobs:
               except ValueError:
                   endpoint = None
               if endpoint == allowed:
-                  print(f'{name} endpoint: {allowed[1]}:{allowed[2]}')
+                  emit(f'{name} endpoint: {allowed[1]}:{allowed[2]}')
               else:
-                  print('UNAPPROVED_ENDPOINT')
+                  emit(f'{name} endpoint: UNAPPROVED')
 
           reports = sorted(
               (path for path in Path('/tmp').glob('clojure-*.edn')
@@ -218,29 +246,69 @@ jobs:
               key=lambda path: path.stat().st_mtime,
           )
           if not reports:
-              print('Clojure exception report: unavailable')
-              raise SystemExit(0)
+              emit('Clojure exception report: unavailable')
+          else:
+              report = reports[-1]
+              emit(f'Clojure exception report: {report.name}')
+              with report.open(errors='replace') as report_file:
+                  content = report_file.read(2_000_000)
 
-          report = reports[-1]
-          with report.open(errors='replace') as report_file:
-              content = report_file.read(2_000_000)
-          class_match = re.search(r':clojure\.error/class\s+([^\s,}]+)', content)
-          exception_class = class_match.group(1) if class_match else ''
-          if not re.fullmatch(r'[A-Za-z0-9_.$]+', exception_class):
-              exception_class = 'unavailable'
-          print(f'Clojure exception class: {exception_class}')
+              class_match = re.search(r':clojure\.error/class\s+([^\s,}]+)', content)
+              exception_class = class_match.group(1) if class_match else 'unavailable'
+              if not re.fullmatch(r'[A-Za-z0-9_.$]+', exception_class):
+                  exception_class = 'unavailable'
+              emit(f'Clojure exception class: {exception_class}')
 
-          frame_pattern = re.compile(
-              r'(?<![A-Za-z0-9_$])(?:backend_tests|app|java\.net|sun\.nio)'
-              r'(?:[.$/][A-Za-z0-9_$-]+)+'
-          )
-          frames = list(dict.fromkeys(frame_pattern.findall(content)))
-          print('Relevant call-site identifiers:')
-          for frame in frames[:30]:
-              print(f'  {frame}')
-          if not frames:
-              print('  unavailable')
+              def edn_strings(key):
+                  pattern = rf':clojure\.error/{key}\s+"((?:\\.|[^"\\])*)"'
+                  return [sanitize(value) for value in re.findall(pattern, content)]
+
+              for label, key in [('message', 'message'), ('cause', 'cause'),
+                                 ('phase', 'phase')]:
+                  values = list(dict.fromkeys(edn_strings(key)))
+                  emit(f'Clojure {label}:')
+                  for value in values[:10]:
+                      emit(f'  {value}')
+                  if not values:
+                      emit('  unavailable')
+
+              endpoint_pattern = re.compile(
+                  r'(?<![A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9.-]{0,62}|'
+                  r'127\.0\.0\.1|localhost):(\d{1,5})(?!\d)'
+              )
+              endpoints = list(dict.fromkeys(
+                  f'{host}:{port}' for host, port in endpoint_pattern.findall(content)
+                  if host not in {'java.net', 'sun.nio'}
+              ))
+              emit('Safe endpoint candidates:')
+              for endpoint in endpoints[:20]:
+                  emit(f'  {endpoint}')
+              if not endpoints:
+                  emit('  unavailable')
+
+              frame_pattern = re.compile(
+                  r'(?<![A-Za-z0-9_$])(?:backend_tests|app|java\.net|sun\.nio)'
+                  r'(?:[.$/][A-Za-z0-9_$-]+)+'
+              )
+              frames = list(dict.fromkeys(frame_pattern.findall(content)))
+              emit('Relevant call-site identifiers:')
+              for frame in frames[:30]:
+                  emit(f'  {frame}')
+              if not frames:
+                  emit('  unavailable')
+
+          summary_file.write_text('\n'.join(summary) + '\n')
           PYCODE
+
+      - name: Upload safe Backend CI diagnostics
+        if: always() && steps.backend-tests.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-ci-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/penpot-ci-diagnostics/summary.txt
+          if-no-files-found: warn
+          retention-days: 3
 
       - name: Save Clojure dependency caches
         if: success()
