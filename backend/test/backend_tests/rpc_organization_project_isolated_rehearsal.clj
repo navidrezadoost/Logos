@@ -4,7 +4,7 @@
 ;;
 ;; Copyright (c) KALEIDOS SUBSIDIARY SL
 
-(ns backend-tests.rpc-organization-project-isolated-test
+(ns backend-rehearsals.rpc-organization-project-isolated-rehearsal
   (:require
    [app.binfile.common :as-alias bfc]
    [app.common.time :as ct]

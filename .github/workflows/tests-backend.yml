@@ -155,7 +155,9 @@ jobs:
         run: |
           mkdir -p /tmp/penpot
           printf '%s\n' 'backend-test-suite' > /tmp/penpot-ci-phase
-          clojure -M:dev:test --skip :backend-tests.rpc-organization-project-http-test \
+          clojure -M:dev:test \
+            --skip :backend-tests.rpc-organization-project-http-test \
+            --skip :backend-tests.rpc-organization-project-p0011b-disposable-test \
             --reporter kaocha.report/documentation
 
       - name: Report safe Clojure connection diagnostics
@@ -329,6 +331,85 @@ jobs:
             .cache/maven-repository
             .cache/gitlibs
           key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
+
+  test-p0011b-disposable:
+    if: ${{ !github.event.pull_request.draft }}
+    name: "Backend P0011B Disposable Authorization"
+    runs-on: ubuntu-24.04
+    container:
+      image: >-
+        penpotapp/devenv@sha256:ec25527d8873e45044dc059d28ad170135ac02d398c9be082bb1c1289b08d72f
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: penpot_p0011b
+          POSTGRES_PASSWORD: penpot_p0011b
+          POSTGRES_DB: penpot_p0011b_qa1
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:9
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Clojure dependency caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            .cache/maven-repository
+            .cache/gitlibs
+          key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
+
+      - name: Prepare writable Clojure cache paths
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.cache/maven-repository"
+          mkdir -p "$GITHUB_WORKSPACE/.cache/gitlibs"
+          mkdir -p /root/.m2
+          ln -s "$GITHUB_WORKSPACE/.cache/maven-repository" /root/.m2/repository
+          ln -s "$GITHUB_WORKSPACE/.cache/gitlibs" /root/.gitlibs
+
+      - name: Wait for isolated test services
+        run: |
+          until pg_isready -q -h postgres -U penpot_p0011b -d penpot_p0011b_qa1; do sleep 2; done
+          until [[ "$(redis-cli -h redis ping 2>/dev/null)" == PONG ]]; do sleep 2; done
+
+      - name: Fmt
+        working-directory: ./backend
+        run: cljfmt check --parallel=true src/ test/
+
+      - name: Lint
+        working-directory: ./backend
+        run: clj-kondo --parallel --lint ../common/src/ src/
+
+      - name: Tests
+        working-directory: ./backend
+        env:
+          PENPOT_FLAGS: "enable-backend-asserts"
+          PENPOT_ADMINS: "p017a-admin@example.test"
+          PENPOT_TEST_DATABASE_DISPOSABLE: "true"
+          PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_p0011b_qa1"
+          PENPOT_TEST_DATABASE_USERNAME: penpot_p0011b
+          PENPOT_TEST_DATABASE_PASSWORD: penpot_p0011b
+          PENPOT_TEST_REDIS_URI: "redis://redis/14"
+          PENPOT_P0011B_ENABLE: "1"
+          PENPOT_P0011B_DATABASE_URI: "postgresql://postgres:5432/penpot_p0011b_qa1"
+          PENPOT_P0011B_DATABASE_USERNAME: penpot_p0011b
+          PENPOT_P0011B_DATABASE_PASSWORD: penpot_p0011b
+          PENPOT_P0011B_REDIS_URI: "redis://redis/14"
+        run: |
+          clojure -M:dev:test --focus :backend-tests.rpc-organization-project-p0011b-disposable-test \
+            --no-randomize --reporter kaocha.report/documentation
 
   test-p014a-http:
     if: ${{ !github.event.pull_request.draft }}
