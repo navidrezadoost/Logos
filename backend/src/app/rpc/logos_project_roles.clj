@@ -40,11 +40,18 @@
   [role]
   (contains? role-capabilities role))
 
+(defn- normalize-role
+  [role]
+  (cond
+    (keyword? role) role
+    (string? role)  (keyword role)
+    :else           nil))
+
 (defn- active-grant?
   [grant]
   (and (map? grant)
        (= "active" (:status grant))
-       (valid-role? (:role grant))))
+       (valid-role? (normalize-role (:role grant)))))
 
 (defn select-team-grant
   "Select one eligible Team grant, independent of database row order.
@@ -54,9 +61,12 @@
   stable Team ID order breaks ties."
   [grants]
   (->> grants
-       (filter #(and (active-grant? %)
-                     (contains? priority-index (:role %))
-                     (:team-id %)))
+       (keep (fn [grant]
+               (let [role (normalize-role (:role grant))]
+                 (when (and (active-grant? grant)
+                            (contains? priority-index role)
+                            (:team-id grant))
+                   (assoc grant :role role)))))
        (sort-by (juxt #(get priority-index (:role %) Long/MAX_VALUE)
                       #(str (:team-id %))))
        first))
@@ -70,7 +80,9 @@
   [{:keys [direct-grant team-grants]}]
   (cond
     (active-grant? direct-grant)
-    (assoc direct-grant :source :direct)
+    (assoc direct-grant
+           :role (normalize-role (:role direct-grant))
+           :source :direct)
 
     :else
     (some-> (select-team-grant team-grants)

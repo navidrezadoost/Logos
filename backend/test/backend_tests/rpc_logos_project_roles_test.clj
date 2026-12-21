@@ -75,12 +75,23 @@
   (let [invalid [{:role :developer :status "revoked" :team-id "team-a"}
                  {:role :developer :status "suspended" :team-id "team-b"}
                  {:role :product-designer :status "active" :team-id "team-c"}
+                 {:role 42 :status "active" :team-id "team-d"}
                  {:role :ux-researcher :status "active" :team-id nil}
-                 {:role :project-owner :status "active" :team-id "team-d"}]]
+                 {:role :project-owner :status "active" :team-id "team-e"}]]
     (t/is (nil? (roles/select-team-grant invalid)))
     (t/is (nil? (roles/resolve-role
                  {:direct-grant {:role :project-owner :status "revoked"}
                   :team-grants invalid})))))
+
+(t/deftest role-values-are-normalized-without-admitting-invalid-codes
+  (let [designer {:role "ux-ui-designer" :status "active" :team-id "team-a"}
+        malformed {:role {} :status "active" :team-id "team-b"}]
+    (t/is (= :ux-ui-designer
+             (:role (roles/select-team-grant [designer]))))
+    (t/is (nil? (roles/select-team-grant [malformed])))
+    (t/is (= :ux-ui-designer
+             (:role (roles/resolve-role {:direct-grant designer}))))
+    (t/is (nil? (roles/resolve-role {:direct-grant malformed})))))
 
 (t/deftest unsupported-role-and-membership-alone-do-not-grant-access
   (t/is (not (roles/valid-role? :product-designer)))

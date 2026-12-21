@@ -165,6 +165,14 @@
   "SELECT is_owner, is_admin, can_edit FROM project_profile_rel
     WHERE project_id = ? AND profile_id = ?")
 
+(def ^:private sql:get-organization-governance-role
+  "SELECT m.role
+     FROM logos_organization_member AS m
+    WHERE m.organization_id = ?
+      AND m.profile_id = ?
+      AND m.membership_status = 'active'
+      AND m.role IN ('organization-owner', 'organization-admin')")
+
 (def ^:private sql:active-organization-project
   "SELECT p.id
      FROM project AS p
@@ -229,11 +237,17 @@
 
 (def ^:private sql:organization-project-authorization-context
   "SELECT p.id, p.organization_id,
-          ppr.is_owner, ppr.is_admin, ppr.can_edit
+          ppr.is_owner, ppr.is_admin, ppr.can_edit,
+          om.role AS organization_role,
+          om.membership_status AS organization_membership_status
      FROM project AS p
      JOIN logos_organization AS o ON o.id = p.organization_id
      LEFT JOIN project_profile_rel AS ppr
        ON (ppr.project_id = p.id AND ppr.profile_id = ?)
+     LEFT JOIN logos_organization_member AS om
+       ON (om.organization_id = p.organization_id
+           AND om.profile_id = ?
+           AND om.membership_status = 'active')
     WHERE p.id = ANY(?::uuid[])
       AND p.deleted_at IS NULL
       AND o.status = 'active'")
@@ -264,6 +278,16 @@
    :can-edit (boolean (or is-owner is-admin can-edit))
    :can-read true
    :is-logged true})
+
+(defn- organization-governance-permissions
+  [role]
+  (when (#{"organization-owner" "organization-admin"} role)
+    {:type :membership
+     :is-owner false
+     :is-admin false
+     :can-edit true
+     :can-read true
+     :is-logged true}))
 
 (defn- team-project-permissions
   [role]
@@ -330,14 +354,19 @@
       (db/run! cfg (fn [{:keys [::db/conn] :as cfg}]
                      (let [id-array (db/create-array conn "uuid" project-ids)
                            projects (db/exec! conn [sql:organization-project-authorization-context
-                                                    profile-id id-array])
+                                                    profile-id profile-id id-array])
                            direct (into {}
-                                        (keep (fn [{:keys [id is-owner is-admin can-edit]}]
-                                                (when (some? is-owner)
-                                                  [id (direct-project-permissions
-                                                       {:is-owner is-owner
-                                                        :is-admin is-admin
-                                                        :can-edit can-edit})])))
+                                        (keep (fn [{:keys [id is-owner is-admin can-edit
+                                                          organization-role]}]
+                                                (when-let [permissions
+                                                           (or (organization-governance-permissions
+                                                                organization-role)
+                                                               (when (some? is-owner)
+                                                                 (direct-project-permissions
+                                                                  {:is-owner is-owner
+                                                                   :is-admin is-admin
+                                                                   :can-edit can-edit})))]
+                                                  [id permissions])))
                                         projects)
                            candidate-ids (into #{} (map :id) projects)
                            grants (if (and *enable-team-project-grants-for-tests*
@@ -379,10 +408,11 @@
   (db/exec-one! cfg [sql:get-project-for-file file-id]))
 
 (defn get-organization-project-permissions
-  "Only an explicit project grant confers content access in an active Logos
-  organization. Neither its owner/member nor the legacy team is a fallback.
-  Explicit Team grants remain behind their own opt-in flag until all query
-  routes use this resolver."
+  "Resolve content access for an active Logos Organization Project.
+
+  Organization Owners and Admins receive content access from their active
+  governance membership. Other profiles require a direct Project grant or an
+  explicitly enabled Team grant."
   [cfg profile-id {:keys [id organization-id]}]
   (when (and profile-id organization-id
              (db/exec-one! cfg [sql:active-organization-project
@@ -391,24 +421,31 @@
              (contains? cf/flags :logos-organization-projects)
              (= "active" (:status (db/get cfg :logos-organization
                                           {:id organization-id}))))
-    (if-let [{:keys [is-owner is-admin can-edit]}
+    (if-let [governance-permissions
+             (some-> (db/exec-one! cfg
+                                   [sql:get-organization-governance-role
+                                    organization-id profile-id])
+                     :role
+                     organization-governance-permissions)]
+      governance-permissions
+      (if-let [{:keys [is-owner is-admin can-edit]}
              (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
-      {:type :membership
-       :is-owner (boolean is-owner)
-       :is-admin (boolean (or is-owner is-admin))
-       :can-edit (boolean (or is-owner is-admin can-edit))
-       :can-read true
-       :is-logged true}
-      (when (and *enable-team-project-grants-for-tests*
-                 (contains? cf/flags :logos-project-team-grants))
-        (when-let [{:keys [role]}
-                   (resolve-organization-team-grant cfg profile-id id organization-id)]
-          {:type :membership
-           :is-owner false
-           :is-admin false
-           :can-edit (contains? (logos.roles/capabilities role) :content-edit)
-           :can-read (contains? (logos.roles/capabilities role) :content-read)
-           :is-logged true})))))
+        {:type :membership
+         :is-owner (boolean is-owner)
+         :is-admin (boolean (or is-owner is-admin))
+         :can-edit (boolean (or is-owner is-admin can-edit))
+         :can-read true
+         :is-logged true}
+        (when (and *enable-team-project-grants-for-tests*
+                   (contains? cf/flags :logos-project-team-grants))
+          (when-let [{:keys [role]}
+                     (resolve-organization-team-grant cfg profile-id id organization-id)]
+            {:type :membership
+             :is-owner false
+             :is-admin false
+             :can-edit (contains? (logos.roles/capabilities role) :content-edit)
+             :can-read (contains? (logos.roles/capabilities role) :content-read)
+             :is-logged true}))))))
 
 (def ^:private sql:get-branch-for-working-file
   "SELECT id FROM logos_branch WHERE branch_file_id = ? AND NOT is_main")

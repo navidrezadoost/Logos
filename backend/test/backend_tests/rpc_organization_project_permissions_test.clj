@@ -50,6 +50,7 @@
         file-id    (uuid/next)
         org-id     (uuid/next)
         status     (atom "active")
+        governance-role (atom "organization-owner")
         grant      (atom nil)
         project    {:id project-id :organization-id org-id}]
     (with-redefs [;; Organization content access requires both flags; the
@@ -69,6 +70,10 @@
                   db/exec-one! (fn [_ [sql & _]]
                                  (cond
                                    (re-find #"FROM project AS p" sql) project
+                                   (re-find #"logos_organization_member" sql)
+                                   (when (= owner-id (last _))
+                                     (when @governance-role
+                                       {:role @governance-role}))
                                    (re-find #"FROM project_profile_rel" sql) @grant
                                    (re-find #"FROM logos_branch" sql) nil
                                    (re-find #"JOIN file" sql) project
@@ -76,20 +81,27 @@
                   db/exec! (fn [& _] (throw (ex-info "native team grant used" {})))
                   bfc/get-file-permissions
                   (fn [& _] (throw (ex-info "native file/share grant used" {})))]
-      (t/testing "governance and membership grant no content"
-        (t/is (not (projects/has-read-permissions? {} owner-id project-id)))
+      (t/testing "Organization governance grants content access"
+        (t/is (projects/has-read-permissions? {} owner-id project-id))
+        (t/is (projects/has-edit-permissions? {} owner-id project-id))
+        (t/is (files/has-read-permissions? {} owner-id file-id))
+        (t/is (files/has-edit-permissions? {} owner-id file-id))
+        (reset! governance-role "organization-admin")
+        (t/is (projects/has-read-permissions? {} owner-id project-id))
+        (t/is (projects/has-edit-permissions? {} owner-id project-id)))
+      (t/testing "ordinary Organization membership grants no content"
         (t/is (not (projects/has-read-permissions? {} member-id project-id)))
-        (t/is (not (files/has-read-permissions? {} owner-id file-id)))
         (t/is (not (files/has-edit-permissions? {} member-id file-id)))
         (t/is (= :object-not-found
                  (:code (ex-data (try
-                                   (projects/check-read-permissions! {} owner-id project-id)
+                                   (projects/check-read-permissions! {} member-id project-id)
                                    (catch clojure.lang.ExceptionInfo e e))))))
         (t/is (= :object-not-found
                  (:code (ex-data (try
                                    (files/check-edition-permissions! {} member-id file-id)
                                    (catch clojure.lang.ExceptionInfo e e)))))))
       (t/testing "a direct grant works without organization membership"
+        (reset! governance-role nil)
         (reset! grant {:is-owner false :is-admin false :can-edit true})
         (t/is (projects/has-read-permissions? {} outsider-id project-id))
         (t/is (projects/has-edit-permissions? {} outsider-id project-id))
