@@ -359,13 +359,13 @@
                                         (keep (fn [{:keys [id is-owner is-admin can-edit
                                                            organization-role]}]
                                                 (when-let [permissions
-                                                           (or (when (some? is-owner)
+                                                           (or (organization-governance-permissions
+                                                                organization-role)
+                                                               (when (some? is-owner)
                                                                  (direct-project-permissions
                                                                   {:is-owner is-owner
                                                                    :is-admin is-admin
-                                                                   :can-edit can-edit}))
-                                                               (organization-governance-permissions
-                                                                organization-role))]
+                                                                   :can-edit can-edit})))]
                                                   [id permissions])))
                                         projects)
                            candidate-ids (into #{} (map :id) projects)
@@ -421,21 +421,21 @@
              (contains? cf/flags :logos-organization-projects)
              (= "active" (:status (db/get cfg :logos-organization
                                           {:id organization-id}))))
-    (if-let [{:keys [is-owner is-admin can-edit]}
-             (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
-      {:type :membership
-       :is-owner (boolean is-owner)
-       :is-admin (boolean (or is-owner is-admin))
-       :can-edit (boolean (or is-owner is-admin can-edit))
-       :can-read true
-       :is-logged true}
-      (if-let [governance-permissions
-               (some-> (db/exec-one! cfg
-                                     [sql:get-organization-governance-role
-                                      organization-id profile-id])
-                       :role
-                       organization-governance-permissions)]
-        governance-permissions
+    (if-let [governance-permissions
+             (some-> (db/exec-one! cfg
+                                   [sql:get-organization-governance-role
+                                    organization-id profile-id])
+                     :role
+                     organization-governance-permissions)]
+      governance-permissions
+      (if-let [{:keys [is-owner is-admin can-edit]}
+               (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
+        {:type :membership
+         :is-owner (boolean is-owner)
+         :is-admin (boolean (or is-owner is-admin))
+         :can-edit (boolean (or is-owner is-admin can-edit))
+         :can-read true
+         :is-logged true}
         (when (and *enable-team-project-grants-for-tests*
                    (contains? cf/flags :logos-project-team-grants))
           (when-let [{:keys [role]}
@@ -499,9 +499,13 @@
   [cfg profile-id file-id]
   (when-let [project (get-project-for-file cfg file-id)]
     (if (:organization-id project)
-      (let [perms (get-organization-project-permissions cfg profile-id project)]
-        (when (and (db/exec-one! cfg [sql:get-direct-project-role
-                                      (:id project) profile-id])
+      (let [perms  (get-organization-project-permissions cfg profile-id project)
+            direct (db/exec-one! cfg [sql:get-direct-project-role
+                                      (:id project) profile-id])]
+        (when (and direct
+                   (or (:is-owner direct)
+                       (:is-admin direct)
+                       (:can-edit direct))
                    (:can-edit perms))
           perms))
       (get-file-content-permissions cfg profile-id file-id))))

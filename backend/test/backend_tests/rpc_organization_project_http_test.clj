@@ -3568,3 +3568,141 @@
       (t/is (= 200 (:status response)))
       (t/is (empty? (:data response))))
     (t/is (not-found? (rpc client (:cookie viewer) "get-project" {:id project-id})))))
+
+(t/deftest organization-governance-overrides-direct-viewer-grant
+  (let [client (http-client)
+        owner  (signup! client 60 "r45-governance-owner@example.com")
+        admin  (signup! client 61 "r45-governance-admin@example.com")
+        {:keys [org-id project-id]} (create-org-project!
+                                     client (:cookie owner)
+                                     (:default-team-id owner)
+                                     "R45 Governance Project")]
+    (t/is (= 200 (:status (add-member! client (:cookie owner) org-id
+                                       (:email admin) "organization-admin"))))
+
+    ;; Simulate a direct Project Viewer row while both governance roles stay
+    ;; active. Governance access must not be downgraded by that row.
+    (db-exec!
+     "UPDATE project_profile_rel
+         SET is_owner = false, is_admin = false, can_edit = false
+       WHERE project_id = ? AND profile_id = ?"
+     (->uuid project-id) (:id owner))
+    (db-exec!
+     "INSERT INTO project_profile_rel
+        (id, project_id, profile_id, is_owner, is_admin, can_edit)
+      VALUES (?, ?, ?, false, false, false)"
+     (uuid/next) (->uuid project-id) (:id admin))
+
+    (doseq [[label profile] [["owner" owner] ["admin" admin]]]
+      (let [project (rpc client (:cookie profile) "get-project"
+                         {:id project-id})
+            file    (rpc client (:cookie profile) "create-file"
+                         {:project-id project-id
+                          :name (str "R45 governance file " label)})]
+        (t/is (= 200 (:status project)) label)
+        (t/is (= true (get-in project [:data :permissions :can-edit])) label)
+        (t/is (= 200 (:status file)) label)
+        (t/is (nil? (permissions/get-main-merge-permissions
+                     th/*pool* (:id profile)
+                     (->uuid (get-in file [:data :id]))))
+              (str label " direct Viewer cannot authorize Main Merge"))))))
+
+(t/deftest organization-project-comment-http-authorization-matrix
+  (let [client   (http-client)
+        owner    (signup! client 62 "r45-comment-owner@example.com")
+        editor   (signup! client 63 "r45-comment-editor@example.com")
+        viewer   (signup! client 64 "r45-comment-viewer@example.com")
+        revoked  (signup! client 65 "r45-comment-revoked@example.com")
+        outsider (signup! client 66 "r45-comment-outsider@example.com")
+        {:keys [project-id]} (create-org-project!
+                              client (:cookie owner)
+                              (:default-team-id owner)
+                              "R45 Comment Project")
+        file     (create-file! 62 (->uuid project-id) (:id owner)
+                               "R45 comment file")
+        file-id  (str (:id file))
+        page-id  (get-in file [:data :pages 0])
+        thread   (rpc client (:cookie owner) "create-comment-thread"
+                      {:file-id file-id
+                       :page-id page-id
+                       :position {:x 0 :y 0}
+                       :content "R45 comment"
+                       :frame-id (str uuid/zero)})
+        thread-id (get-in thread [:data :id])]
+    (grant-project! project-id (:id editor) :can-edit true)
+    (grant-project! project-id (:id viewer) :can-edit false)
+    (grant-project! project-id (:id revoked) :can-edit false)
+
+    (let [read-commands
+          [["threads" #(rpc client % "get-comment-threads" {:file-id file-id})]
+           ["thread" #(rpc client % "get-comment-thread"
+                           {:file-id file-id :id thread-id})]
+           ["comments" #(rpc client % "get-comments" {:thread-id thread-id})]
+           ["comment-profiles" #(rpc client % "get-profiles-for-file-comments"
+                                     {:file-id file-id})]]
+          write-commands
+          [["create-thread"
+            #(rpc client % "create-comment-thread"
+                  {:file-id file-id
+                   :page-id page-id
+                   :position {:x 1 :y 1}
+                   :content "R45 matrix thread"
+                   :frame-id (str uuid/zero)})]
+           ["create-comment"
+            #(rpc client % "create-comment"
+                  {:thread-id thread-id :content "R45 matrix reply"})]
+           ["update-status"
+            #(rpc client % "update-comment-thread-status" {:id thread-id})]
+           ["update-thread"
+            #(rpc client % "update-comment-thread"
+                  {:id thread-id :is-resolved false})]]]
+      (doseq [[label profile] [["owner" owner] ["editor" editor] ["viewer" viewer]]
+              [command-name command] read-commands]
+        (let [response (command (:cookie profile))]
+          (t/is (contains? #{200 204} (:status response))
+                (str label " " command-name))))
+      (doseq [[label profile] [["owner" owner] ["editor" editor] ["viewer" viewer]]
+              [command-name command] write-commands]
+        (let [response (command (:cookie profile))]
+          (t/is (contains? #{200 204} (:status response))
+                (str label " " command-name)))))
+
+    (revoke-project! project-id (:id revoked))
+    (doseq [[command-name command]
+            [["threads" #(rpc client (:cookie revoked) "get-comment-threads"
+                              {:file-id file-id})]
+             ["thread" #(rpc client (:cookie revoked) "get-comment-thread"
+                             {:file-id file-id :id thread-id})]
+             ["comments" #(rpc client (:cookie revoked) "get-comments"
+                               {:thread-id thread-id})]
+             ["comment-profiles" #(rpc client (:cookie revoked)
+                                       "get-profiles-for-file-comments"
+                                       {:file-id file-id})]
+             ["create-comment" #(rpc client (:cookie revoked) "create-comment"
+                                     {:thread-id thread-id
+                                      :content "revoked"})]]]
+      (t/is (not-found? (command)) command-name))
+
+    ;; A profile in another Organization cannot use the original File's
+    ;; comment metadata or mutation routes.
+    (create-org-project! client (:cookie outsider)
+                         (:default-team-id outsider) "R45 Other Project")
+    (doseq [[command-name command]
+            [["threads" #(rpc client (:cookie outsider) "get-comment-threads"
+                              {:file-id file-id})]
+             ["comments" #(rpc client (:cookie outsider) "get-comments"
+                               {:thread-id thread-id})]
+             ["create-comment" #(rpc client (:cookie outsider) "create-comment"
+                                     {:thread-id thread-id
+                                      :content "cross-org"})]]]
+      (t/is (not-found? (command)) command-name))
+
+    ;; Soft deletion removes both read and mutation access, including for the
+    ;; Project Owner and Editor.
+    (db-exec! "UPDATE project SET deleted_at = clock_timestamp() WHERE id = ?"
+              (->uuid project-id))
+    (doseq [[label profile] [["owner" owner] ["editor" editor]]]
+      (t/is (not-found? (rpc client (:cookie profile) "get-comment-threads"
+                             {:file-id file-id})) label)
+      (t/is (not-found? (rpc client (:cookie profile) "create-comment"
+                             {:thread-id thread-id :content "deleted"})) label))))
