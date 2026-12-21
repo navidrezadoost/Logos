@@ -250,7 +250,7 @@
    [:is-main :boolean]
    [:status ::sm/text]
    [:working-revn ::sm/int]
-   [:permissions ::perms/schema:permissions]])
+   [:permissions perms/schema:permissions]])
 
 (def ^:private schema:merge-base
   [:map {:title "get-logos-branch-merge-base" :closed true}
