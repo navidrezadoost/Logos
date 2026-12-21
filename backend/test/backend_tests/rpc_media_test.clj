@@ -14,6 +14,7 @@
    [app.rpc :as-alias rpc]
    [app.storage :as sto]
    [backend-tests.helpers :as th]
+   [clojure.java.io :as cio]
    [clojure.test :as t]
    [cuerdas.core :as str]
    [datoteka.fs :as fs]
@@ -33,6 +34,11 @@
   "An SVG that smuggles a script element inside a text node."
   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"><text>&lt;/text&gt;&lt;script&gt;alert(1)&lt;/script&gt;</text></svg>")
 
+(def ^:private remote-image-bytes
+  (delay
+    (with-open [stream (cio/input-stream (cio/resource "backend_tests/test_files/anna-pelzer.jpg"))]
+      (.readAllBytes stream))))
+
 (t/deftest media-object-from-url
   (let [prof   (th/create-profile* 1)
         proj   (th/create-project* 1 {:profile-id (:id prof)
@@ -46,7 +52,12 @@
                 :file-id    (:id file)
                 :is-local   true
                 :url        url}
-        out   (th/command! params)]
+        out   (with-mocks [http-mock {:target 'app.http.client/req-with-redirects
+                                      :return {:status 200
+                                               :headers {"content-type" "image/jpeg"
+                                                         "content-length" (str (alength ^bytes @remote-image-bytes))}
+                                               :body (java.io.ByteArrayInputStream. ^bytes @remote-image-bytes)}}]
+                (th/command! params))]
 
     ;; (th/print-result! out)
     (t/is (nil? (:error out)))
@@ -62,8 +73,8 @@
             mobj2   (sto/get-object storage thumbnail-id)]
         (t/is (sto/object? mobj1))
         (t/is (sto/object? mobj2))
-        (t/is (= 122785 (:size mobj1)))
-        (t/is (= 3297 (:size mobj2)))))))
+        (t/is (= 9466 (:size mobj1)))
+        (t/is (= 582 (:size mobj2)))))))
 
 (t/deftest media-object-upload
   (let [prof   (th/create-profile* 1)
@@ -234,7 +245,12 @@
                 :file-id    (:id file)
                 :is-local   true
                 :url        url}
-        out   (th/command! params)]
+        out   (with-mocks [http-mock {:target 'app.http.client/req-with-redirects
+                                      :return {:status 200
+                                               :headers {"content-type" "image/jpeg"
+                                                         "content-length" (str (alength ^bytes @remote-image-bytes))}
+                                               :body (java.io.ByteArrayInputStream. ^bytes @remote-image-bytes)}}]
+                (th/command! params))]
 
     ;; (th/print-result! out)
     (t/is (nil? (:error out)))
@@ -250,8 +266,8 @@
             mobj2   (sto/get-object storage thumbnail-id)]
         (t/is (sto/object? mobj1))
         (t/is (sto/object? mobj2))
-        (t/is (= 122785 (:size mobj1)))
-        (t/is (= 3297 (:size mobj2)))))))
+        (t/is (= 9466 (:size mobj1)))
+        (t/is (= 582 (:size mobj2)))))))
 
 (t/deftest media-object-upload-command
   (let [prof   (th/create-profile* 1)
