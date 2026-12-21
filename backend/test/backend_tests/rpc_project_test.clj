@@ -221,9 +221,11 @@
                 :project-id (:id project)}
           out  (th/command! data)]
       ;; (th/print-result! out)
-      (t/is (nil? (:error out)))
-      (let [result (:result out)]
-        (t/is (= 0 (count result)))))
+      (let [error      (:error out)
+            error-data (ex-data error)]
+        (t/is (th/ex-info? error))
+        (t/is (= :not-found (:type error-data)))
+        (t/is (= :object-not-found (:code error-data)))))
 
     ;; run permanent deletion
     (binding [ct/*clock* (ct/fixed-clock (ct/in-future {:days 8}))]
