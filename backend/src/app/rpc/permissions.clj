@@ -357,7 +357,7 @@
                                                     profile-id profile-id id-array])
                            direct (into {}
                                         (keep (fn [{:keys [id is-owner is-admin can-edit
-                                                          organization-role]}]
+                                                           organization-role]}]
                                                 (when-let [permissions
                                                            (or (organization-governance-permissions
                                                                 organization-role)
@@ -429,7 +429,7 @@
                      organization-governance-permissions)]
       governance-permissions
       (if-let [{:keys [is-owner is-admin can-edit]}
-             (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
+               (db/exec-one! cfg [sql:get-direct-project-role id profile-id])]
         {:type :membership
          :is-owner (boolean is-owner)
          :is-admin (boolean (or is-owner is-admin))

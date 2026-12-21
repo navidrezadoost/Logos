@@ -35,16 +35,19 @@ the current fixed Team precedence or union capabilities.
 ## Tests
 
 - Role resolver: 10 tests, 40 assertions, 0 failures, 0 errors.
-- Organization permission resolver: 10 tests, 49 assertions, 0 failures,
+- Organization permission resolver: 10 tests, 51 assertions, 0 failures,
   0 errors.
-- Combined focused run: 20 tests, 89 assertions, 0 failures, 0 errors.
+- Combined focused run: 20 tests, 91 assertions, 0 failures, 0 errors.
+- Container `cljfmt check --parallel=true src/ test/`: passed.
+- Container `clj-kondo --parallel --lint ../common/src src/`: passed with
+  0 errors and 0 warnings, using a writable temporary cache copy.
 - `git diff --check`: passed.
-- Backend formatter and linter could not run because `cljfmt` and `clj-kondo`
-  are not installed in this environment (exit 127).
 
-The focused tests were run through a temporary writable Clojure project view
-because the repository `.cpcache` directory is root-owned. No repository cache
-or source outside the intended files was changed.
+The focused tests used disposable PostgreSQL 17 and Valkey 9 services with
+explicit disposable authorization. The repository cache remained untouched.
+The Main Merge namespace was also attempted on a fresh disposable database and
+returned 34 tests, 272 assertions, 175 failures and 1 error; this is recorded
+as an unverified environmental/fixture failure, not as a regression verdict.
 
 ## Security invariants preserved
 
