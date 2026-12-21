@@ -3569,19 +3569,22 @@
       (t/is (empty? (:data response))))
     (t/is (not-found? (rpc client (:cookie viewer) "get-project" {:id project-id})))))
 
-(t/deftest organization-governance-overrides-direct-viewer-grant
+(t/deftest organization-governance-and-direct-viewer-precedence
   (let [client (http-client)
         owner  (signup! client 60 "r45-governance-owner@example.com")
         admin  (signup! client 61 "r45-governance-admin@example.com")
+        outsider (signup! client 62 "r45-governance-outsider@example.com")
         {:keys [org-id project-id]} (create-org-project!
                                      client (:cookie owner)
                                      (:default-team-id owner)
-                                     "R45 Governance Project")]
+                                     "R45 Governance Project")
+        merge-file (create-file! 60 (->uuid project-id) (:id owner)
+                                 "R45 merge probe")]
     (t/is (= 200 (:status (add-member! client (:cookie owner) org-id
                                        (:email admin) "organization-admin"))))
 
-    ;; Simulate a direct Project Viewer row while both governance roles stay
-    ;; active. Governance access must not be downgraded by that row.
+    ;; Simulate direct Project Viewer rows while both governance roles stay
+    ;; active. Direct Project grants must take precedence over governance.
     (db-exec!
      "UPDATE project_profile_rel
          SET is_owner = false, is_admin = false, can_edit = false
@@ -3600,12 +3603,43 @@
                          {:project-id project-id
                           :name (str "R45 governance file " label)})]
         (t/is (= 200 (:status project)) label)
-        (t/is (= true (get-in project [:data :permissions :can-edit])) label)
-        (t/is (= 200 (:status file)) label)
+        (t/is (= false (get-in project [:data :permissions :can-edit])) label)
+        (t/is (not-found? file) label)
+        (t/is (not-found?
+               (rpc client (:cookie profile)
+                    "get-logos-organization-project-grants"
+                    {:project-id project-id}))
+              label)
         (t/is (nil? (permissions/get-main-merge-permissions
                      th/*pool* (:id profile)
-                     (->uuid (get-in file [:data :id]))))
-              (str label " direct Viewer cannot authorize Main Merge"))))))
+                     (:id merge-file)))
+              (str label " direct Viewer cannot authorize Main Merge"))))
+
+    ;; Removing the direct Viewer rows restores governance-only access.
+    (revoke-project! project-id (:id owner))
+    (revoke-project! project-id (:id admin))
+    (doseq [[label profile] [["owner" owner] ["admin" admin]]]
+      (let [project (rpc client (:cookie profile) "get-project"
+                         {:id project-id})
+            file    (rpc client (:cookie profile) "get-file"
+                         {:id (:id merge-file)})]
+        (t/is (= 200 (:status project)) label)
+        (t/is (= true (get-in project [:data :permissions :can-edit])) label)
+        (t/is (= 200 (:status file)) label)))
+    (t/is (= 200 (:status (rpc client (:cookie owner) "create-file"
+                               {:project-id project-id
+                                :name "R45 governance-only owner file"}))))
+
+    ;; Membership revocation removes governance access. An unrelated
+    ;; Organization member never gains access to this Project.
+    (db-exec! "UPDATE logos_organization_member
+                   SET membership_status = 'removed'
+                 WHERE organization_id = ? AND profile_id IN (?, ?)"
+              (->uuid org-id) (:id owner) (:id admin))
+    (doseq [[label profile] [["owner" owner] ["admin" admin]
+                             ["outsider" outsider]]]
+      (t/is (not-found? (rpc client (:cookie profile) "get-project"
+                             {:id project-id})) label))))
 
 (t/deftest organization-project-comment-http-authorization-matrix
   (let [client   (http-client)

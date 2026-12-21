@@ -1,7 +1,7 @@
 # LOGOS R44 — Protected Route Closure Matrix
 
 **Branch:** `development`
-**Baseline:** `5b75a9897fb5c4b11ab42ce5b85f9739423e721c`
+**Baseline:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 **Published hosted baseline:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 **Hosted evidence:** Run `50850170317`, Attempt 2
 
@@ -10,11 +10,11 @@ prove an untested route.
 
 | Route or handler | Expected authorization source | Positive test | Negative/revocation test | Direct Viewer and governance behavior | Status | Remaining risk |
 | --- | --- | --- | --- | --- | --- | --- |
-| `projects/get-project`, project listings | Direct Project grant, or approved active Organization governance read | `organization-and-project-happy-path`; `owner-without-direct-grant-keeps-governance-access`; `organization-governance-overrides-direct-viewer-grant` | `discovery-and-reads-respect-explicit-grant`; `organization-project-viewer-discovery`; revoked grant cases | Active Owner/Admin governance keeps content edit access when a direct Viewer row exists; Main Merge still requires direct edit authority | VERIFIED | Team-derived precedence remains unapproved |
-| `files/get-file`, file discovery/search | Central Project/file resolver | `discovery-and-reads-respect-explicit-grant`; hosted shared suite | Team-only denial, removed grant denial, deleted Project denial | Governance may read approved content; it does not grant edit | VERIFIED | Route-specific Viewer edit matrix should remain explicit |
+| `projects/get-project`, project listings | Direct Project grant, or approved active Organization governance read | `organization-and-project-happy-path`; `owner-without-direct-grant-keeps-governance-access`; `organization-governance-and-direct-viewer-precedence` | `discovery-and-reads-respect-explicit-grant`; `organization-project-viewer-discovery`; revoked grant cases | Direct Project Viewer precedence keeps the grant read-only; removing it restores governance-only access. Main Merge still requires direct edit authority | VERIFIED | Team-derived precedence remains unapproved |
+| `files/get-file`, file discovery/search | Central Project/file resolver | `discovery-and-reads-respect-explicit-grant`; hosted shared suite | Team-only denial, removed grant denial, deleted Project denial | Direct Viewer remains read-only; governance-only access follows the existing content policy | VERIFIED | Route-specific Viewer edit matrix should remain explicit |
 | Project management and grant RPCs | Direct Project admin/owner authority | `organization-project-grants-are-admin-only`; `organization-project-grant-delegation` | Viewer and Team-only users receive not-found; revocation tests | Governance visibility does not grant grant-management rights | VERIFIED | No remaining defect shown |
-| `create-file` and file mutations | Direct Project edit authority | Owner/editor mutation paths; `organization-governance-overrides-direct-viewer-grant` | `organization-project-viewer-discovery` denies Viewer `create-file`; revoked grants deny writes | Governance Owner/Admin retains content edit access; direct Viewer remains read-only | VERIFIED | More mutation endpoints can be added to the Viewer table |
-| Main Merge | Direct Project edit authority | R35 Main Merge suite; hosted shared suite | Negative governance/Team cases and revocation tests; `organization-governance-overrides-direct-viewer-grant` | Governance content access does not turn a direct Viewer row into Main Merge authority | VERIFIED | Hosted rerun is required for this local change |
+| `create-file` and file mutations | Direct Project edit authority | Owner/editor mutation paths; `organization-governance-and-direct-viewer-precedence` | `organization-project-viewer-discovery` denies Viewer `create-file`; revoked grants deny writes | Direct Viewer remains read-only; governance-only content access is restored after removal | VERIFIED | More mutation endpoints can be added to the Viewer table |
+| Main Merge | Direct Project edit authority | R35 Main Merge suite; hosted shared suite | Negative governance/Team cases and revocation tests; `organization-governance-and-direct-viewer-precedence` | Governance content access does not turn a direct Viewer row into Main Merge authority | VERIFIED | Hosted rerun is required for this local change |
 | Branch Review | Project-scoped review authority and current Branch state | `rpc_logos_branch_reviews_http_test.clj`: `review-approval-over-http`, `review-authorization-over-http` | Unrelated user denial, missing reviewer, stale generation | Reviewer authority is separate from governance read | VERIFIED | UX/UI role eligibility remains a product decision |
 | `export-binfile` with linked libraries | Read access to root and every linked library | `export-include-libraries-denies-unreadable-linked-library`; `linked-library-discovery-hides-unreadable-files-and-references` | Inaccessible, deleted and cross-Organization linked libraries are hidden or deny the full export | Viewer may export only when route policy grants read/export | VERIFIED | Team-grant export is not production-approved |
 | Library relationship metadata | Read access to each visible File/library edge | `organization-library-relationship-metadata-requires-readable-files` | Inaccessible, deleted, revoked and cross-Organization references are filtered | Governance path uses the same resolver | VERIFIED | No confirmed disclosure defect in covered routes |
@@ -31,11 +31,12 @@ prove an untested route.
 
 ## R44 conclusion
 
-R45 closed the two R44 coverage gaps. The shared resolver now gives active
-Organization Owner/Admin governance precedence over a direct Project Viewer row
-for content access, while Main Merge still checks the direct Project role. The
-isolated HTTP suite covers Viewer, Owner, Admin, Editor, revoked, cross-
-Organization and soft-deleted comment reads, metadata and mutations.
+R45 added the route coverage but its attempted governance-first resolver
+contradicted the approved precedence contract. R45B restores Direct Project >
+Organization Governance > gated Team fallback in both resolver paths. The HTTP
+suite now proves direct Viewer read-only behavior, governance-only restoration,
+Main Merge denial and the comment matrix for active, revoked, cross-Organization
+and soft-deleted states.
 
 Team-derived runtime stays disabled. No role hierarchy or Nitrate behavior was
 changed.
