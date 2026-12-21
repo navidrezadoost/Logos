@@ -155,7 +155,8 @@ jobs:
         run: |
           mkdir -p /tmp/penpot
           printf '%s\n' 'backend-test-suite' > /tmp/penpot-ci-phase
-          clojure -M:dev:test
+          clojure -M:dev:test --skip :backend-tests.rpc-organization-project-http-test \
+            --reporter kaocha.report/documentation
 
       - name: Report safe Clojure connection diagnostics
         if: failure()
@@ -328,3 +329,182 @@ jobs:
             .cache/maven-repository
             .cache/gitlibs
           key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
+
+  test-p014a-http:
+    if: ${{ !github.event.pull_request.draft }}
+    name: "Backend P014A Isolated HTTP"
+    runs-on: ubuntu-24.04
+    container:
+      # Registry digest verified on 2026-12-17; hosted canary still required.
+      image: >-
+        penpotapp/devenv@sha256:ec25527d8873e45044dc059d28ad170135ac02d398c9be082bb1c1289b08d72f
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: penpot_p014a
+          POSTGRES_PASSWORD: penpot_p014a
+          POSTGRES_DB: penpot_p014a_ci
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: valkey/valkey:9
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Clojure dependency caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            .cache/maven-repository
+            .cache/gitlibs
+          key: clj-${{ hashFiles('**/deps.edn', 'backend/tests.edn') }}
+
+      - name: Prepare writable Clojure cache paths
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.cache/maven-repository"
+          mkdir -p "$GITHUB_WORKSPACE/.cache/gitlibs"
+          mkdir -p /root/.m2
+          ln -s "$GITHUB_WORKSPACE/.cache/maven-repository" /root/.m2/repository
+          ln -s "$GITHUB_WORKSPACE/.cache/gitlibs" /root/.gitlibs
+
+      - name: Wait for isolated test services
+        env:
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_p014a_ci"
+          PENPOT_TEST_DATABASE_USERNAME: penpot_p014a
+          PENPOT_TEST_REDIS_URI: "redis://redis/15"
+        run: |
+          printf '%s\n' 'before-readiness' > /tmp/penpot-ci-phase
+          printf '%s\n' 'postgresql=not-checked' 'valkey=not-checked' > /tmp/penpot-ci-services
+          printf '%s\n' 'postgresql-readiness' > /tmp/penpot-ci-phase
+          if timeout 60 bash -c 'until pg_isready -q -h postgres -U penpot_p014a -d penpot_p014a_ci; do sleep 2; done'; then
+            printf '%s\n' 'postgresql=ready' 'valkey=not-checked' > /tmp/penpot-ci-services
+            printf '%s\n' 'PostgreSQL readiness: PASS'
+          else
+            printf '%s\n' 'postgresql=failed' 'valkey=not-checked' > /tmp/penpot-ci-services
+            printf '%s\n' 'PostgreSQL readiness: FAIL'
+            exit 1
+          fi
+          printf '%s\n' 'valkey-readiness' > /tmp/penpot-ci-phase
+          if timeout 60 bash -c 'until [[ "$(redis-cli -h redis ping 2>/dev/null)" == PONG ]]; do sleep 2; done'; then
+            printf '%s\n' 'postgresql=ready' 'valkey=ready' > /tmp/penpot-ci-services
+            printf '%s\n' 'Valkey readiness: PASS'
+          else
+            printf '%s\n' 'postgresql=ready' 'valkey=failed' > /tmp/penpot-ci-services
+            printf '%s\n' 'Valkey readiness: FAIL'
+            exit 1
+          fi
+
+      - name: Fmt
+        working-directory: ./backend
+        run: |
+          printf '%s\n' 'formatting' > /tmp/penpot-ci-phase
+          cljfmt check --parallel=true src/ test/
+
+      - name: Lint
+        working-directory: ./backend
+        run: |
+          printf '%s\n' 'lint' > /tmp/penpot-ci-phase
+          clj-kondo --parallel --lint ../common/src/ src/
+
+      - name: Tests
+        id: p014a-tests
+        working-directory: ./backend
+        env:
+          PENPOT_FLAGS: "enable-backend-asserts"
+          PENPOT_ADMINS: "p017a-admin@example.test"
+          PENPOT_TEST_DATABASE_DISPOSABLE: "true"
+          PENPOT_QA_ALLOW_DESTRUCTIVE_RESET: "true"
+          PENPOT_TEST_DATABASE_URI: "postgresql://postgres:5432/penpot_p014a_ci"
+          PENPOT_TEST_DATABASE_USERNAME: penpot_p014a
+          PENPOT_TEST_DATABASE_PASSWORD: penpot_p014a
+          PENPOT_TEST_REDIS_URI: "redis://redis/15"
+          PENPOT_P013BE_HTTP_ENABLE: "1"
+          PENPOT_P013BE_HTTP_EXPECTED_DATABASE: "penpot_p014a_ci"
+          PENPOT_P013BE_HTTP_EXPECTED_DATABASE_URI: "postgresql://postgres:5432/penpot_p014a_ci"
+          PENPOT_P013BE_HTTP_DATABASE_URI: "postgresql://postgres:5432/penpot_p014a_ci"
+          PENPOT_P013BE_HTTP_DATABASE_USERNAME: penpot_p014a
+          PENPOT_P013BE_HTTP_DATABASE_PASSWORD: penpot_p014a
+          PENPOT_P013BE_HTTP_REDIS_URI: "redis://redis/15"
+          PENPOT_P013BE_HTTP_EXPECTED_REDIS_URI: "redis://redis/15"
+          PENPOT_P013BE_HTTP_PORT: "34530"
+          PENPOT_P014A_HTTP_ENABLE: "1"
+          PENPOT_P014A_HTTP_EXPECTED_DATABASE: "penpot_p014a_ci"
+          PENPOT_P014A_HTTP_EXPECTED_DATABASE_URI: "postgresql://postgres:5432/penpot_p014a_ci"
+          PENPOT_P014A_HTTP_DATABASE_URI: "postgresql://postgres:5432/penpot_p014a_ci"
+          PENPOT_P014A_HTTP_DATABASE_USERNAME: penpot_p014a
+          PENPOT_P014A_HTTP_DATABASE_PASSWORD: penpot_p014a
+          PENPOT_P014A_HTTP_REDIS_URI: "redis://redis/15"
+          PENPOT_P014A_HTTP_EXPECTED_REDIS_URI: "redis://redis/15"
+          PENPOT_P014A_HTTP_PORT: "34530"
+        run: |
+          mkdir -p /tmp/penpot
+          printf '%s\n' 'backend-p014a-http-suite' > /tmp/penpot-ci-phase
+          clojure -M:dev:test --focus :backend-tests.rpc-organization-project-http-test \
+            --reporter kaocha.report/documentation
+
+      - name: Report safe P014A diagnostics
+        if: failure()
+        env:
+          TEST_STEP_OUTCOME: ${{ steps.p014a-tests.outcome }}
+        run: |
+          mkdir -p /tmp/penpot-ci-p014a-diagnostics
+          python3 - <<'PYCODE'
+          import os
+          import re
+          from pathlib import Path
+
+          output = []
+
+          def emit(line):
+              output.append(line)
+              print(line)
+
+          emit(f"Test step outcome: {os.environ.get('TEST_STEP_OUTCOME', 'unavailable')}")
+          emit('Test selection: backend-tests.rpc-organization-project-http-test')
+          emit('Database target: postgres:5432/penpot_p014a_ci')
+          emit('Valkey target: redis/15')
+          reports = sorted(
+              (path for path in Path('/tmp').glob('clojure-*.edn')
+               if not path.is_symlink() and path.is_file()),
+              key=lambda path: path.stat().st_mtime,
+          )
+          if reports:
+              content = reports[-1].read_text(errors='replace')
+              match = re.search(r':clojure\.error/class\s+([^\s,}]+)', content)
+              emit(f"Clojure exception class: {match.group(1) if match else 'unavailable'}")
+              for key in ('message', 'cause', 'phase'):
+                  values = re.findall(
+                      rf':clojure\.error/{key}\s+"((?:\\.|[^"\\])*)"',
+                      content,
+                  )
+                  emit(f'Clojure {key}:')
+                  for value in list(dict.fromkeys(values))[:10]:
+                      value = re.sub(r'(?i)\b(?:postgres(?:ql)?|redis|https?|jdbc):[^\s"\']+', '<redacted-uri>', value)
+                      value = re.sub(r'(?i)\b(?:password|token|secret|authorization|cookie|api[-_]?key)\s*[:=]\s*[^\s,}]+', '<redacted-secret>', value)
+                      emit(f'  {value[:500]}')
+                  if not values:
+                      emit('  unavailable')
+          else:
+              emit('Clojure exception report: unavailable')
+          Path('/tmp/penpot-ci-p014a-diagnostics/summary.txt').write_text('\n'.join(output) + '\n')
+          PYCODE
+
+      - name: Upload safe P014A diagnostics
+        if: always() && steps.p014a-tests.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-p014a-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/penpot-ci-p014a-diagnostics/summary.txt
+          if-no-files-found: warn
+          retention-days: 3
