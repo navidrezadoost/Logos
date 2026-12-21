@@ -5,37 +5,13 @@
 ;; Copyright (c) KALEIDOS SUBSIDIARY SL
 
 (ns backend-tests.rpc-logos-cf6-deadlock-probe-test
-  "P0-018B1-CF6 — owner `leave-team` vs Publishing lock-order probe.
+  "P0-018B1-CF6 — owner `leave-team` vs Publishing serialization probe.
 
-  Publishing is NOT in the `8ad9db4b57` baseline (it lives on
-  `logos/p1-004b2-sf2-f1-publish-auth-serialization`, `40414b719f`). This probe
-  reproduces the suspected ABBA ordering with a *faithful stand-in* for
-  Publishing's lock sequence, taken from `publish-tx` at `40414b719f`:
-
-      Project FOR SHARE  ->  team_profile_rel FOR SHARE (publisher)  ->  ...
-
-  against the **real** `leave-team` RPC, whose owner-reassignment path does:
-
-      team_profile_rel UPDATE (old owner) -> team_profile_rel UPDATE (new)
-        -> delete-team-rels -> project FOR NO KEY UPDATE
-
-  When the departing owner is also the standing-in publisher, the two
-  transactions form the documented cycle:
-
-      leave-team holds the departing owner's team_profile_rel row,
-                 waits for the Project row;
-      Publish   holds the Project row,
-                 waits for the departing owner's team_profile_rel row.
-
-  PostgreSQL's row-lock matrix (verified empirically on PG 15.20):
-    FOR SHARE (held) vs FOR NO KEY UPDATE (requested) = CONFLICT,
-    FOR NO KEY UPDATE (held) vs FOR SHARE (requested) = CONFLICT.
-  So the cycle is a genuine `40P01`, not a benign shared/shared overlap.
-
-  Connections: the holder connection (the Publishing stand-in) is touched only
-  from the main test thread — `java.sql.Connection` is not thread-safe. The
-  leave-team transaction runs through the real RPC in a `future`, which opens
-  its own pooled connection, exactly as the CF4-IR2 A4/B6 harness does."
+  The current lock order intentionally prevents the historical ABBA cycle:
+  Publishing holds Project `FOR SHARE`; `leave-team` waits for Project `FOR
+  NO KEY UPDATE`, while Publishing can finish its membership read without
+  waiting on `leave-team`. The test proves that observable serialization and
+  final authorization state, rather than requiring an obsolete `40P01`."
   (:require
    [app.common.uuid :as uuid]
    [app.db :as db]
@@ -92,26 +68,35 @@
     FOR SHARE")
 
 (defn- wait-until
-  "Poll `pred` up to ~8s; returns true if it became true."
+  "Poll `pred` up to ~8s; return its first truthy value."
   [pred]
   (loop [n 0]
-    (cond
-      (pred) true
-      (< n 80) (do (Thread/sleep 100) (recur (inc n)))
-      :else false)))
+    (let [value (pred)]
+      (cond
+        value value
+        (< n 80) (do (Thread/sleep 100) (recur (inc n)))
+        :else nil))))
 
 (defn- blocked-by?
-  "True when some backend is currently blocked by pid `blocker`."
+  "Return the blocked backend and lock evidence for blocker, if present."
   [probe blocker]
-  (some? (:pid
-          (db/exec-one! probe
-                        ["SELECT pid FROM pg_stat_activity
-                           WHERE datname = current_database()
-                             AND ? = ANY(pg_blocking_pids(pid))
-                           LIMIT 1"
-                         (long blocker)]))))
+  (db/exec-one! probe
+                ["SELECT a.pid AS blocked_pid,
+                         ? AS blocker_pid,
+                         waiting.mode AS waiting_mode,
+                         waiting.relation::regclass::text AS relation,
+                         a.query AS blocked_query
+                    FROM pg_stat_activity AS a
+                    JOIN pg_locks AS waiting
+                      ON waiting.pid = a.pid
+                     AND NOT waiting.granted
+                   WHERE a.datname = current_database()
+                     AND ? = ANY(pg_blocking_pids(a.pid))
+                   LIMIT 1"
+                 (long blocker)
+                 (long blocker)]))
 
-(t/deftest owner-leave-team-vs-publishing-lock-order-can-deadlock
+(t/deftest owner-leave-team-vs-publishing-serializes-without-deadlock
   ;; A standalone Project whose publisher IS the Team owner, so the same
   ;; team_profile_rel row is touched by both transactions.
   (let [owner   (fresh-profile!)
@@ -129,37 +114,56 @@
       (db/exec-one! holder ["SET LOCAL deadlock_timeout = '200ms'"])
       (db/exec-one! holder [sql:pub-lock-project-for-share (:id project)])
 
-      ;; Real leave-team in the background (own pooled conn). It locks the
-      ;; departing owner's team_profile_rel row first, then blocks on the
-      ;; Project FOR NO KEY UPDATE in delete-team-rels.
+      ;; Real leave-team in the background (own pooled conn). It waits for
+      ;; the Project FOR NO KEY UPDATE before changing membership rows.
       (let [leave-fut (future (try (leave-team! owner team heir)
                                    (catch Throwable e e)))]
-        ;; leave-team reaches the Project lock (blocked by the holder).
-        (let [leave-blocked? (wait-until #(blocked-by? probe (conn-pid holder)))]
-          (t/is leave-blocked?
+        ;; leave-team reaches the Project lock (blocked by the holder). The
+        ;; lock evidence identifies the blocked backend and requested mode.
+        (let [lock-state (wait-until #(blocked-by? probe (conn-pid holder)))]
+          (t/is (some? lock-state)
                 "leave-team blocks on the Project FOR NO KEY UPDATE")
+          (t/is (and (pos? (:blocked-pid lock-state))
+                     (pos? (:blocker-pid lock-state)))
+                (str "lock evidence has backend PIDs: " (pr-str lock-state)))
+          (t/is (re-find #"(?i)project" (or (:blocked-query lock-state) ""))
+                (str "leave-team waits in the Project lock query: "
+                     (pr-str lock-state)))
+          (t/is (some? (:waiting-mode lock-state))
+                (str "lock evidence includes the waiting mode: "
+                     (pr-str lock-state)))
 
-          ;; Now the Publishing stand-in requests the departing owner's team
-          ;; row -- which leave-team already holds -> cycle -> 40P01.
+          ;; Publishing reads the membership row while leave-team waits on
+          ;; Project. It must complete without a deadlock or timeout.
           (let [pub-result (try
                              (db/exec-one! holder [sql:pub-lock-team-grant-for-share
                                                    (:id team) (:id owner)])
                              :granted
-                             (catch java.sql.SQLException e (.getSQLState e)))
-                leave-result (deref leave-fut 15000 ::timeout)
-                leave-sqlstate (when (instance? java.sql.SQLException leave-result)
-                                 (.getSQLState ^java.sql.SQLException leave-result))]
-            (t/is (= "40P01" pub-result)
-                  (str "the Publishing stand-in must hit the deadlock detector "
-                       "(40P01), got " (pr-str pub-result)))
-            ;; The deadlock detector aborts one side; confirm leave-team
-            ;; surfaced a deadlock (either as its own 40P01 or wrapped).
-            (t/is (or (= "40P01" leave-sqlstate)
-                      (= "40P01" pub-result))
-                  (str "a 40P01 must surface; leave-team: "
-                       (pr-str (if (instance? Throwable leave-result)
-                                 (.getMessage ^Throwable leave-result)
-                                 leave-result)))))))
+                             (catch java.sql.SQLException e (.getSQLState e)))]
+            (t/is (= :granted pub-result)
+                  (str "Publishing membership read failed: "
+                       (pr-str pub-result)))
+            (db/exec-one! holder ["COMMIT"])
+            (let [leave-result (deref leave-fut 15000 ::timeout)]
+              (t/is (not= ::timeout leave-result)
+                    "leave-team completes after Publishing releases Project")
+              (t/is (and (map? leave-result)
+                         (nil? (:error leave-result))
+                         (nil? (:result leave-result)))
+                    (str "leave-team returned an unexpected result: "
+                         (pr-str leave-result)))
+              (let [roles (db/exec! probe
+                                    ["SELECT profile_id, is_owner
+                                      FROM team_profile_rel
+                                      WHERE team_id = ?
+                                      ORDER BY profile_id"
+                                     (:id team)])
+                    owner-role (some #(when (= (:profile-id %) (:id owner)) %) roles)
+                    heir-role  (some #(when (= (:profile-id %) (:id heir)) %) roles)]
+                (t/is (nil? owner-role)
+                      "departing owner membership is removed")
+                (t/is (true? (:is-owner heir-role))
+                      "reassigned heir remains the Team owner"))))))
       (finally
         (doseq [c [holder probe]]
           (try (db/exec-one! c ["ROLLBACK"]) (catch Throwable _ nil))
