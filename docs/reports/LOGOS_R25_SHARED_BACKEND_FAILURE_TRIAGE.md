@@ -347,4 +347,3 @@ All five correction scopes need separate CTO approval. This R25 task
 authorized investigation and documentation only.
 
 **Investigation status: COMPLETE**
-
