@@ -45,3 +45,28 @@ unavailable.
 The R47 API evidence for isolated Backend readiness, sign-in, Organization and
 Project listing remains valid. Registration and Team setup still depend on the
 unresolved Nitrate service. Team-derived runtime remains disabled.
+
+## R49 update — 2026-12-22
+
+The Frontend toolchain blocker is resolved locally with the repository-pinned
+Emscripten 4.0.6 image. The official WASM, ClojureScript and asset builds now
+produce a usable application bundle. A real local Chrome process loaded the
+bundle through temporary Nginx on `127.0.0.1:3449` and reached the Backend.
+
+The authenticated UI then called `get-profile` and received HTTP 503
+`nitrate-unavailable`. The Dashboard acceptance test consequently timed out
+waiting for `dashboard-header`. This is a licensing/service blocker and was
+not bypassed. Organization, Project, Branch, Review and Main Merge browser
+journeys remain untested. `pnpm run test:scss-tokens` also has one existing
+merge-dialog token assertion failure.
+
+| R49 evidence | Status | Consequence |
+|---|---|---|
+| R47-UI-001 Frontend runtime | PARTIAL | Build and serve now work; authenticated runtime still needs Nitrate. |
+| R47-UI-004 Organization dashboard | BLOCKED | `get-profile` returns `nitrate-unavailable`. |
+| R47-BR-005 Branch workflow UI | NOT TESTED | No authenticated Project route was reached. |
+| R47-AUTH-006 UI/server parity | NOT TESTED | Browser authorization matrix remains pending. |
+
+Priority order is now: provide approved Nitrate access, rerun authenticated
+browser journeys, then resolve the SCSS token assertion before a Frontend PASS.
+Team-derived runtime remains disabled.
