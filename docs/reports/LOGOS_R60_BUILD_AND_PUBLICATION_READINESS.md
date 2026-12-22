@@ -4,7 +4,9 @@
 **Branch:** `development`
 **Starting HEAD:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
 **Final HEAD before the R60 commit:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
-**Final HEAD after the R60 commits:** `b5b45f601edfb51991b1c1c3e731ef181f044b03`
+**R60 qualification commit:** `0db6111f5cc61726ce50b8c5838e08f49d9200b4`
+**R60 metadata follow-ups:** `60b8a4efe0974ca554f9b4e7fdf30dbb5c9f5642`, `b5b45f601edfb51991b1c1c3e731ef181f044b03`, and `582c78bc70b8b6acc44d8a1034562254da5152ac`
+**Current R61 starting HEAD:** `582c78bc70b8b6acc44d8a1034562254da5152ac`
 **Remote development SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 
 ## Decision
@@ -30,10 +32,11 @@ remain required; fresh remote ancestry is verified. No publication is authorized
   PASS.
 - Fresh `origin/development` is `01509b333175b00b941a61abe7e55ea21baf1f72`;
   it matches the cached ref and is an ancestor of local HEAD — PASS.
-- Cached-reference outgoing chain before the R60 commit: 20 commits; the final
-  R60 chain contains 22 commits.
+- The R60 qualification snapshot had 20 outgoing commits before its
+  documentation follow-ups. The current R61 starting chain contains 24 outgoing
+  commits.
 - `git diff --check origin/development...HEAD` — PASS before R60 changes.
-- `scripts/check-commit` — PASS for all 22 outgoing commits.
+- `scripts/check-commit` — PASS for all 24 outgoing commits.
 - `git diff --check origin/development...HEAD` — PASS after the R60 commits.
 
 The outgoing inventory before R60 was:
@@ -86,9 +89,9 @@ item. Counts were not edited manually and no assertion was weakened.
 
 R59's final SHA and chain metadata were corrected to record final local SHA
 `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c` and 20 outgoing commits at the
-R59 cached baseline. The R60 qualification and evidence-refresh commits are part of the final
-unpublished chain; the current chain contains 22 outgoing commits at the fresh
-remote SHA.
+R59 cached baseline. The R60 qualification commit is `0db6111f5cc61726ce50b8c5838e08f49d9200b4`; three later metadata-only commits
+complete the current R61 starting HEAD `582c78bc70b8b6acc44d8a1034562254da5152ac`.
+The current chain contains 24 outgoing commits at the fresh remote SHA.
 
 ## WASM and Frontend build
 
