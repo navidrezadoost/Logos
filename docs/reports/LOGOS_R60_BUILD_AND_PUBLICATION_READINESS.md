@@ -4,20 +4,19 @@
 **Branch:** `development`
 **Starting HEAD:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
 **Final HEAD before the R60 commit:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
-**Final HEAD after the R60 commits:** `60b8a4e4c7c2a06fa5b0e0f42f6d0dfb1cbb3e6a`
+**Final HEAD after the R60 commits:** `b5b45f601edfb51991b1c1c3e731ef181f044b03`
 **Remote development SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 
 ## Decision
 
 **R60 Engineering Qualification: PARTIAL.** The pinned WASM and Frontend
 builds now pass locally, and the five ClojureScript formatting findings were
-closed with formatting-only changes. Fresh remote verification succeeded through the approved process-local HTTP
-proxy. The shared Backend assertion-count discrepancy is documented but not
+closed with formatting-only changes. Fresh remote verification succeeded through the approved process-local
+HTTP proxy. The shared Backend assertion-count discrepancy is documented but not
 fully attributable without the old runner output.
 
 **Git Publication Readiness: CONDITIONAL GO.** Human approval and Hosted CI
-remain required; fresh remote ancestry is verified. No publication is authorized by this
-report.
+remain required; fresh remote ancestry is verified. No publication is authorized by this report.
 
 **Hosted CI for unpublished HEAD: PENDING.**
 
