@@ -173,3 +173,32 @@ unverified. The overlay was not bypassed. R54 therefore remains partial.
 | R47-BR-005 Branch workflow UI | BLOCKED | Onboarding overlay intercepts the Project card; R55 must repair supported fixture state. |
 | R47-AUTH-006 UI/server parity | PARTIAL | Server allow/deny behavior is verified across the seeded matrix; browser controls remain incomplete. |
 | R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Licensed Nitrate remains required for production Admin Console paths. |
+
+## R55 update — 2026-12-22
+
+R55 completed the onboarding flow through real Chrome interactions in a new
+PostgreSQL 18 / Valkey DB 4 disposable environment. The supported question flow
+and **Continue without team** action set `:onboarding-viewed` and removed the
+overlay. The prior Branch UI blocker was also traced to an empty frontend
+`config.js`; R55 injected flags only in the disposable proxy, without changing
+repository frontend assets.
+
+The browser then created a Branch, created a Review request, assigned a direct
+Project admin reviewer, approved it in a separate session, and executed
+**Merge to Main** as the direct Project owner. The merge had no content delta,
+so the evidence covers authorization and state transitions.
+
+A contract mismatch remains: governance Owner/Admin currently receive content
+read/edit flags but no Project grant administration and no Main Merge without a
+direct Project edit grant. This differs from the requested unrestricted
+Owner/Admin product decision and needs CTO resolution. Hosted CI and fresh
+remote verification are still pending.
+
+| R55 evidence | Status | Consequence |
+|---|---|---|
+| Onboarding completion | PASS | Supported UI flow closes both onboarding modals. |
+| Branch UI creation | PASS | Real Chrome created `r55-ui-branch`. |
+| Review request and approval | PASS | Separate reviewer session approved the request. |
+| Main Merge UI | PASS | Direct owner executed approved merge; no content delta. |
+| Governance Owner/Admin contract | OPEN | Content access and Project administration remain different. |
+| Hosted CI / publication | PENDING | No fresh remote evidence; no push performed. |

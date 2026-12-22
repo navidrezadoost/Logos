@@ -5,7 +5,7 @@
 **Branch:** `development`
 **Starting HEAD:** `08bc5e3547521ee492215db6b6d2df363496576f`
 **Fresh remote SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
-**Final HEAD:** pending the R54 documentation commit.
+**Final HEAD:** `48377ed6a9031c1d9101ca0b010b7e0a34a50eb7`.
 
 ## Preflight and isolation
 
