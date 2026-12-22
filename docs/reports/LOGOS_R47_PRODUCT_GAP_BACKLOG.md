@@ -202,3 +202,32 @@ remote verification are still pending.
 | Main Merge UI | PASS | Direct owner executed approved merge; no content delta. |
 | Governance Owner/Admin contract | OPEN | Content access and Project administration remain different. |
 | Hosted CI / publication | PENDING | No fresh remote evidence; no push performed. |
+
+## R56 update — 2026-12-22
+
+R56 completed the missing real-content browser proof in a new disposable
+PostgreSQL 18 / Valkey DB 4 environment. The owner drew a Rectangle on a Branch;
+a separate direct Project Admin reviewer approved it; and the owner merged it to
+Main. Main advanced to `revn=1`, and a fresh `get-file` plus a new workspace
+load showed the Rectangle. This closes the R55 no-content limitation for the
+content path.
+
+R56 also ran independent governance scenarios. Governance-only Owner/Admin
+profiles could list Project files, while direct Viewer grants overrode their
+edit capability. Grant administration stayed denied without a direct Project
+owner/admin grant. Direct Viewer, outsider, member and revoked identities all
+received 404 for approved Main Merge execution.
+
+A reproducible contract gap remains in `create-file`: governance-only Admin
+permission resolution allows content edit, but the command then requires a Team
+row and returns `team-does-not-exist`. This needs a CTO contract decision before
+any implementation. Fresh remote verification remains blocked by a GitHub
+connection reset, and hosted CI is pending for the unpublished R56 baseline.
+
+| R56 evidence | Status | Consequence |
+|---|---|---|
+| Real content Branch and Main Merge | PASS | Durable content delta and Main revision change are proven. |
+| Governance read and Direct Viewer precedence | PASS | Direct grants retain precedence over governance access. |
+| Negative Main Merge matrix | PASS | Unauthorized identities fail closed with 404. |
+| Governance-only `create-file` | OPEN | Team lookup conflicts with governance content-edit resolution. |
+| Fresh remote and Hosted CI | BLOCKED/PENDING | No publication or hosted qualification is claimed. |
