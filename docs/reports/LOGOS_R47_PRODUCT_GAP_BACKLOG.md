@@ -90,3 +90,26 @@ bypass was added.
 SCSS token coverage now passes. The next authorized step is to provide the
 licensed Nitrate service and repeat the authenticated browser matrix. Team-
 derived runtime remains disabled.
+
+## R51 update — 2026-12-22
+
+R51 found a configuration mismatch. The R47 isolated HTTP suite explicitly
+uses `disable-admin-console`, while the R49/R50 browser Backend inherited the
+default Admin Console flag. The extra `disable-nitrate` token did not remove
+`:admin-console` from the effective Backend flags, so `get-profile` still
+called Nitrate and returned 503.
+
+The documented local development mode with `disable-admin-console` is
+supported for independent Organization and Project journeys. A disposable
+re-run with that mode passed sign-in, `get-profile`, session refresh, team and
+Project listing, Project opening and file discovery in real Chrome. Production
+Admin Console-enabled deployments still require licensed Nitrate and retain
+fail-closed behavior.
+
+| R51 evidence | Status | Consequence |
+|---|---|---|
+| R47-UI-001 Frontend runtime | IMPROVED | Frontend and disabled-Admin-Console Backend run together locally. |
+| R47-UI-004 Organization dashboard | PARTIAL | Owner dashboard works with a team-scoped route; full role matrix remains. |
+| R47-BR-005 Branch workflow UI | NOT TESTED | Branch Review and Merge browser actions remain outstanding. |
+| R47-AUTH-006 UI/server parity | PARTIAL | Owner path is exercised; negative browser identities remain pending. |
+| R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Registration and licensed Team management still need Nitrate. |
