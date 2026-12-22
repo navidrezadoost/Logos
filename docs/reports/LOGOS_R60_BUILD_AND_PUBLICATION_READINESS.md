@@ -4,18 +4,19 @@
 **Branch:** `development`
 **Starting HEAD:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
 **Final HEAD before the R60 commit:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
-**Cached remote:** `01509b333175b00b941a61abe7e55ea21baf1f72` (not fresh)
+**Final HEAD after the R60 commits:** `0db6111f5cc61726ce50b8c5838e08f49d9200b4`
+**Remote development SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 
 ## Decision
 
 **R60 Engineering Qualification: PARTIAL.** The pinned WASM and Frontend
 builds now pass locally, and the five ClojureScript formatting findings were
-closed with formatting-only changes. Fresh remote verification is blocked by
-network failure. The shared Backend assertion-count discrepancy is documented
-but not fully attributable without the old runner output.
+closed with formatting-only changes. Fresh remote verification succeeded through the approved process-local HTTP
+proxy. The shared Backend assertion-count discrepancy is documented but not
+fully attributable without the old runner output.
 
-**Git Publication Readiness: CONDITIONAL GO.** Human approval, a fresh remote
-fetch, and Hosted CI remain required. No publication is authorized by this
+**Git Publication Readiness: CONDITIONAL GO.** Human approval and Hosted CI
+remain required; fresh remote ancestry is verified. No publication is authorized by this
 report.
 
 **Hosted CI for unpublished HEAD: PENDING.**
@@ -26,12 +27,15 @@ report.
 - Working tree before R60 changes contained only the historical untracked
   `docs/reports/LOGOS_R33_HOSTED_BACKEND_CI_VERIFICATION.md`. It remains
   untracked and is not part of this change.
-- Cached `origin/development` is an ancestor of the local HEAD — PASS.
-- `git fetch origin development` — BLOCKED: `Recv failure: Connection reset by
-  peer`. The cached ref is not fresh evidence.
-- Cached-reference outgoing chain before the R60 commit: 20 commits.
+- `git fetch origin development` with `-c http.proxy=http://127.0.0.1:8080` —
+  PASS.
+- Fresh `origin/development` is `01509b333175b00b941a61abe7e55ea21baf1f72`;
+  it matches the cached ref and is an ancestor of local HEAD — PASS.
+- Cached-reference outgoing chain before the R60 commit: 20 commits; the final
+  R60 chain contains 21 commits.
 - `git diff --check origin/development...HEAD` — PASS before R60 changes.
-- `scripts/check-commit` — PASS for all 20 cached-reference outgoing commits.
+- `scripts/check-commit` — PASS for all 21 outgoing commits.
+- `git diff --check origin/development...HEAD` — PASS after the R60 commits.
 
 The outgoing inventory before R60 was:
 
@@ -83,7 +87,8 @@ item. Counts were not edited manually and no assertion was weakened.
 
 R59's final SHA and chain metadata were corrected to record final local SHA
 `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c` and 20 outgoing commits at the
-current cached baseline.
+R59 cached baseline. The R60 commits add one further documentation commit and
+one evidence-refresh commit, for 21 outgoing commits at the fresh remote SHA.
 
 ## WASM and Frontend build
 
@@ -186,8 +191,8 @@ rebase, reset, merge or overwrite automatically.
 - **R59 Local Backend:** PASS — 1,972 tests, 10,526 assertions, 0 failures.
 - **R59 Browser Acceptance:** PASS — local disposable runtime.
 - **R60 Engineering Qualification:** **PARTIAL**.
-- **Git Publication Readiness:** **CONDITIONAL GO** pending fresh remote and
-  human approval.
+- **Git Publication Readiness:** **CONDITIONAL GO**; fresh remote ancestry is
+  verified, and human approval plus Hosted CI remain required.
 - **Hosted CI for unpublished HEAD:** **PENDING**.
 - **Issue #150:** **PARTIAL / NO-GO**.
 - **Team-derived Runtime:** **DISABLED**.
