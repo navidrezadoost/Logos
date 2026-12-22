@@ -4,6 +4,8 @@
 **Branch:** `development`
 **Starting SHA:** `744314e5891760d9c4023a4c2884e076aa11bacd`
 **Current local SHA before this report:** `744314e5891760d9c4023a4c2884e076aa11bacd`
+**Final local SHA after the R59 documentation commits:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
+**Outgoing commits from cached remote at finalization:** `20`
 **Last cached remote SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 
 ## Result
@@ -37,8 +39,9 @@ Historical and governance status remains:
   It is not fresh remote evidence.
 - The cached reference is an ancestor of the local HEAD. This does not authorize
   publication.
-- All 18 commits between the cached reference and the local HEAD pass
-  `scripts/check-commit`.
+- The R59 execution point had 18 commits after the cached reference; the two
+  R59 documentation commits bring the final unpublished chain to 20 commits.
+  All 20 commits pass `scripts/check-commit`.
 
 ## Nitrate discrepancy and correction
 

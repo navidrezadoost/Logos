@@ -7,8 +7,8 @@
 (ns app.main.ui.dashboard.projects
   (:require-macros [app.main.style :as stl])
   (:require
-   [app.config :as cf]
    [app.common.time :as ct]
+   [app.config :as cf]
    [app.main.data.common :as dcm]
    [app.main.data.dashboard :as dd]
    [app.main.data.dashboard.shortcuts :as sc]
@@ -45,11 +45,11 @@
               :data-logos-dashboard-page-header "true"
               :data-testid "dashboard-header"}
      [:div#dashboard-projects-title {:class (stl/css :dashboard-title)
-                                    :data-logos-dashboard-page-title "true"}
+                                     :data-logos-dashboard-page-title "true"}
       [:h1 {:data-logos-dashboard-page-heading "true"}
        (if default-team?
-             (tr "dashboard.personal-projects")
-             (tr "dashboard.projects-title"))]]
+         (tr "dashboard.personal-projects")
+         (tr "dashboard.projects-title"))]]
      [:div {:class (stl/css :dashboard-header-actions)
             :data-logos-dashboard-page-actions "true"}
       [:> layout-toggle* {:layout layout
@@ -186,8 +186,8 @@
                              :on-end on-edit
                              :max-length 250}]
          [:> context-menu* {:aria-label (tr "dashboard.options")
-                          :class (when (contains? cf/flags :logos-aurora-preview)
-                                   "logos-aurora-dashboard-menu")
+                            :class (when (contains? cf/flags :logos-aurora-preview)
+                                     "logos-aurora-dashboard-menu")
                             :is-disabled (not can-edit)
                             :on-open-change #(reset! context-menu-open* %)
                             :trigger

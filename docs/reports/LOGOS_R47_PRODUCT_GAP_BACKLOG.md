@@ -305,3 +305,29 @@ only and do not qualify unpublished commits for Hosted CI.
 | WASM build | BLOCKED | Image has Rust 1.99 only; pinned Rust 1.91.0 download timed out. |
 | Frontend ClojureScript format | BLOCKED | Five unrelated pre-existing files remain unformatted. |
 | Fresh remote and publication | BLOCKED | GitHub fetch reset the connection; no Push was attempted. |
+
+
+## R60 update — 2026-12-22
+
+The R59 evidence was reconciled and the exact pinned local render image was
+reused. `logos-render-wasm-build:4.0.6` contains Rust 1.91.0 and Emscripten
+4.0.6. A fresh frontend WASM build completed with exit 0 and regenerated
+`frontend/resources/public/js/render-wasm.js` and `.wasm`. The application
+release and library builds also completed in the supported Java 27 development
+image with the process-local Java flag wrapper; the asset build completed on
+the host.
+
+The five ClojureScript formatter findings were deterministic `cljfmt 0.16.6`
+formatting changes only. They were corrected in the R60 working tree and the
+formatter check now passes. No semantic source change was made.
+
+The R46/R59 shared Backend assertion difference remains an evidence-quality
+item. `backend/tests.edn` is unchanged, the Organization Project namespace has
+one net additional `t/is`, and the focused count is 659 in R59. The old full-run
+output is not retained, so the two-assertion full-suite delta cannot be assigned
+with certainty to a specific conditional namespace or runner configuration.
+
+R60 still cannot verify a fresh remote SHA because `git fetch origin development`
+returns `Recv failure: Connection reset by peer`. Hosted CI for the unpublished
+chain remains pending. Team-derived runtime stays disabled, Nitrate licensing
+remains unresolved, and Issue #150 remains PARTIAL / NO-GO.

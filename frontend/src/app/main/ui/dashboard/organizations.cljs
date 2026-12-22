@@ -238,48 +238,48 @@
                [:ul {:class (stl/css :member-list)
                      :data-testid "organization-members-list"}
                 (for [{:keys [profile-id fullname email role status]} members]
-                (let [self?         (= (dm/str profile-id) (dm/str current-profile-id))
-                      active?       (= "active" status)
-                      row-editable? (and admin?
-                                         active?
-                                         (or owner?
-                                             (= "organization-member" role)))]
-                  [:li {:class (stl/css :member-item)
-                        :key (dm/str profile-id)
-                        :data-testid "organization-member"
-                        :data-role role
-                        :data-status status
-                        :data-email email}
-                   [:span {:class (stl/css :member-name)}
-                    (or fullname email (dm/str profile-id))
-                    (when self?
-                      [:span {:class (stl/css :member-self)}
-                       (tr "logos.organizations.members.you")])
-                    (when-not active?
-                      [:span {:class (stl/css :member-self)}
-                       (tr "logos.organizations.members.removed")])]
-                   (if row-editable?
-                     [:select {:class (stl/css :member-role-select)
-                               :value role
-                               :disabled member-pending?
-                               :aria-label (tr "logos.organizations.members.role")
-                               :data-testid "organization-member-role"
-                               :on-change #(on-member-role-change
-                                            organization profile-id
-                                            (.. % -target -value))}
-                      (for [r roles]
-                        [:option {:key r :value r}
-                         (role-label r)])]
-                     [:span {:class (stl/css :member-role-static)
-                             :data-testid "organization-member-role-static"}
-                      (role-label role)])
-                   (when (and row-editable? (not self?))
-                     [:button {:type "button"
-                               :class (stl/css :member-remove-button)
-                               :disabled member-pending?
-                               :data-testid "organization-member-remove"
-                               :on-click #(on-member-remove organization profile-id)}
-                      (tr "logos.organizations.members.remove")])]))]))
+                  (let [self?         (= (dm/str profile-id) (dm/str current-profile-id))
+                        active?       (= "active" status)
+                        row-editable? (and admin?
+                                           active?
+                                           (or owner?
+                                               (= "organization-member" role)))]
+                    [:li {:class (stl/css :member-item)
+                          :key (dm/str profile-id)
+                          :data-testid "organization-member"
+                          :data-role role
+                          :data-status status
+                          :data-email email}
+                     [:span {:class (stl/css :member-name)}
+                      (or fullname email (dm/str profile-id))
+                      (when self?
+                        [:span {:class (stl/css :member-self)}
+                         (tr "logos.organizations.members.you")])
+                      (when-not active?
+                        [:span {:class (stl/css :member-self)}
+                         (tr "logos.organizations.members.removed")])]
+                     (if row-editable?
+                       [:select {:class (stl/css :member-role-select)
+                                 :value role
+                                 :disabled member-pending?
+                                 :aria-label (tr "logos.organizations.members.role")
+                                 :data-testid "organization-member-role"
+                                 :on-change #(on-member-role-change
+                                              organization profile-id
+                                              (.. % -target -value))}
+                        (for [r roles]
+                          [:option {:key r :value r}
+                           (role-label r)])]
+                       [:span {:class (stl/css :member-role-static)
+                               :data-testid "organization-member-role-static"}
+                        (role-label role)])
+                     (when (and row-editable? (not self?))
+                       [:button {:type "button"
+                                 :class (stl/css :member-remove-button)
+                                 :disabled member-pending?
+                                 :data-testid "organization-member-remove"
+                                 :on-click #(on-member-remove organization profile-id)}
+                        (tr "logos.organizations.members.remove")])]))]))
 
            (when can-manage?
              [:form {:class (stl/css :member-form)
