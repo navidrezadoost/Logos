@@ -115,7 +115,8 @@ observation remains **UNRESOLVED**, not a basis for changing permissions.
   and owner Main Merge all completed in disposable Chrome sessions.
 
 No R55 source, test, workflow or migration file was changed. `git diff --check`
-and commit validation remain to be run after this documentation patch.
+passed for the documentation patch, and `scripts/check-commit` passed for the
+local R55 commit.
 
 ## Open blockers
 
