@@ -280,3 +280,28 @@ ClojureScript formatting reports five unrelated pre-existing files.
 | Full shared Backend suite | BLOCKED | External connection refusal remains unresolved. |
 | Frontend quality and WASM build | PARTIAL/BLOCKED | JS/SCSS checks pass; formatting and Rust toolchain remain open. |
 | Fresh remote and publication preflight | BLOCKED/NO-GO | GitHub fetch reset the connection; no push was attempted. |
+
+## R59 update — 2026-12-22
+
+R59 reproduced the browser runtime with a new PostgreSQL 18 and Valkey 9
+disposable environment. The previous `nitrate-unavailable` result was traced
+to the Backend flags: `disable-nitrate` does not disable the profile enrichment
+call, while `disable-admin-console` is the documented local mode that prevents
+that Nitrate dependency. With `disable-admin-console` and
+`disable-email-verification`, all seeded identities registered and authenticated.
+
+Real Chrome then verified the current R57 source: Owner and Admin file creation,
+Direct Viewer read-only precedence, revoked and cross-Organization denial, Branch
+creation, Review assignment and approval, and Main Merge with a real Rectangle
+content change. Main advanced to revision 1. These results are local evidence
+only and do not qualify unpublished commits for Hosted CI.
+
+| R59 evidence | Status | Consequence |
+|---|---|---|
+| Browser identity seeding | PASS | Local disabled-Admin-Console mode works without Nitrate. |
+| Browser authorization matrix | PASS | Allow/deny and Direct Viewer precedence are source-backed. |
+| Real-content Branch and Main Merge | PASS | Rectangle persisted and Main revision advanced. |
+| Full shared Backend suite | PENDING | R59 is still collecting the CI-equivalent run result. |
+| WASM build | BLOCKED | Image has Rust 1.99 only; pinned Rust 1.91.0 download timed out. |
+| Frontend ClojureScript format | BLOCKED | Five unrelated pre-existing files remain unformatted. |
+| Fresh remote and publication | BLOCKED | GitHub fetch reset the connection; no Push was attempted. |
