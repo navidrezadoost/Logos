@@ -6,7 +6,7 @@
 **Starting HEAD:** `13df8c4ea33afd5f31b81c9fffc70d86cb0fef39`
 **Fresh remote SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 **Remote status:** remote is an ancestor of the local HEAD.
-**Final HEAD:** pending the R53 documentation commit.
+**Final HEAD:** `08bc5e3547521ee492215db6b6d2df363496576f`
 
 ## Preflight
 

@@ -152,3 +152,24 @@ lacked same-Project roles and the onboarding overlay blocked the Branch UI.
 | R47-BR-005 Branch workflow UI | PARTIAL | Owner Branch RPC passes; UI Review/Merge actions await a complete fixture. |
 | R47-AUTH-006 UI/server parity | PARTIAL | Owner allow and outsider deny are browser verified; remaining roles await R54. |
 | R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Licensed Nitrate is still required for production Admin Console paths. |
+
+## R54 update — 2026-12-22
+
+R54 created a separate disposable browser environment (`r54-net`, PostgreSQL
+18 database `r54_browser`, Valkey DB 4, Backend port 16062) and seeded the
+approved identity scenarios. Real Chrome sessions verified Direct Editor write
+access, Direct Viewer read-only behavior, governance reads without Project
+administration, revoked and cross-Organization denial, and no side effects for
+denied mutations. The owner successfully created a Branch through the browser
+RPC path.
+
+The pinned frontend still displayed the onboarding overlay during the Branch
+UI attempt, so Review, stale Review and Main Merge browser controls remain
+unverified. The overlay was not bypassed. R54 therefore remains partial.
+
+| R54 evidence | Status | Consequence |
+|---|---|---|
+| R47-UI-004 Organization dashboard | PARTIAL | Deterministic Owner/Admin/Member/Viewer sessions exist; governance-owner split needs a second Organization fixture. |
+| R47-BR-005 Branch workflow UI | BLOCKED | Onboarding overlay intercepts the Project card; R55 must repair supported fixture state. |
+| R47-AUTH-006 UI/server parity | PARTIAL | Server allow/deny behavior is verified across the seeded matrix; browser controls remain incomplete. |
+| R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Licensed Nitrate remains required for production Admin Console paths. |
