@@ -113,3 +113,17 @@ fail-closed behavior.
 | R47-BR-005 Branch workflow UI | NOT TESTED | Branch Review and Merge browser actions remain outstanding. |
 | R47-AUTH-006 UI/server parity | PARTIAL | Owner path is exercised; negative browser identities remain pending. |
 | R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Registration and licensed Team management still need Nitrate. |
+
+
+## R52 update — 2026-12-22
+
+R52 corrected the R51 SHA record: R51 started at `110c85b17aed0dcb77bf710c0708e09dec01e2e2` and ended at `4b93bef9b2cebe0bd3163c20e087d55361adfe67`. The current R52 browser run reused the documented disposable development mode with `disable-admin-console`, PostgreSQL 18.7 database `logos_r47`, Valkey logical DB 2 and the pinned frontend bundle. The prior R51 owner browser evidence remains valid for sign-in, profile, dashboard, Project listing, Project opening and file discovery. R52 could not extend the browser matrix because the existing fixture password was rejected by the fresh backend session; no password or database mutation was made.
+
+The Branch Review and Main Merge focused backend suites passed with 77 tests and 578 assertions. The P014A namespace was not run to completion on the R47 database: its fail-closed identity guard rejected the non-designated database before runtime startup. This is a safety result, not a P014A functional pass.
+
+| R52 evidence | Status | Consequence |
+|---|---|---|
+| R47-UI-004 Organization dashboard | PARTIAL | Prior owner browser path passes; new role matrix is not complete. |
+| R47-BR-005 Branch workflow UI | NOT TESTED | No authenticated browser Branch/Review action was executed in R52. |
+| R47-AUTH-006 UI/server parity | PARTIAL | Backend authorization evidence passes; browser negative identities remain pending. |
+| R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Licensed Nitrate remains required for Admin Console-enabled production paths. |
