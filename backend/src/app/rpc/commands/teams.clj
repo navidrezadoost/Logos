@@ -315,6 +315,28 @@
               (assoc :is-default (= team-id default-team-id))
               (process-permissions)))))))
 
+(def ^{:private true
+       :doc "Select the native Team that persists an Organization Project.
+This lookup is independent of Team membership; callers must authorize the
+Project operation before using the returned Team."}
+  sql:project-backing-team
+  "SELECT t.*
+     FROM team AS t
+     JOIN project AS p ON (p.team_id = t.id)
+    WHERE p.id = ?
+      AND p.deleted_at IS NULL
+      AND t.deleted_at IS NULL")
+
+(defn get-project-backing-team
+  "Return the native Team that backs an active Project.
+
+  This is a persistence lookup, not an authorization check. Callers must first
+  authorize the Project operation and must not expose Team administration from
+  this result."
+  [conn project-id]
+  (some-> (db/exec-one! conn [sql:project-backing-team project-id])
+          decode-row))
+
 (defn get-team
   [cfg & {:keys [profile-id team-id project-id file-id] :as params}]
 

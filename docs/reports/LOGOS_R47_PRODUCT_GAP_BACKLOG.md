@@ -231,3 +231,28 @@ connection reset, and hosted CI is pending for the unpublished R56 baseline.
 | Negative Main Merge matrix | PASS | Unauthorized identities fail closed with 404. |
 | Governance-only `create-file` | OPEN | Team lookup conflicts with governance content-edit resolution. |
 | Fresh remote and Hosted CI | BLOCKED/PENDING | No publication or hosted qualification is claimed. |
+
+## R57 update — 2026-12-22
+
+R57 proved the R56 `create-file` discrepancy. The Project had a valid native
+backing Team, but Governance-only Admin was not a member of that Team, so the
+membership-aware `teams/get-team` lookup returned `team-does-not-exist` after
+Project content authorization had already succeeded.
+
+The narrow correction reads the existing `project.team_id` backing Team after
+`check-edition-permissions!`. It adds no Team membership, Team role,
+Project-grant administration or Main Merge authority. A new Governance Admin
+HTTP regression passes, and the Organization HTTP suite now reports 48 tests
+and 659 assertions with zero failures. Permission precedence, Branch Review
+HTTP and native standalone compatibility also pass.
+
+Fresh browser verification against the new source and fresh remote access are
+still required before publication.
+
+| R57 evidence | Status | Consequence |
+|---|---|---|
+| Governance-only file creation | PASS | Existing native File persistence now works after Project authorization. |
+| Direct Viewer and unauthorized denial | PASS | Existing fail-closed authorization remains green. |
+| Native standalone compatibility | PASS | 17 tests and 120 assertions pass. |
+| Fresh browser verification | NOT TESTED | Source-backed browser runtime remains required. |
+| Fresh remote and Hosted CI | BLOCKED/PENDING | No publication or hosted qualification is claimed. |

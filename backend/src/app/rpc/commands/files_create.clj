@@ -7,6 +7,7 @@
 (ns app.rpc.commands.files-create
   (:require
    [app.binfile.common :as bfc]
+   [app.common.exceptions :as ex]
    [app.common.features :as cfeat]
    [app.common.files.migrations :as fmg]
    [app.common.schema :as sm]
@@ -87,9 +88,9 @@
    ::db/transaction true}
   [{:keys [::db/conn] :as cfg} {:keys [::rpc/profile-id project-id] :as params}]
   (projects/check-edition-permissions! conn profile-id project-id)
-  (let [team     (teams/get-team conn
-                                 :profile-id profile-id
-                                 :project-id project-id)
+  (let [team     (or (teams/get-project-backing-team conn project-id)
+                     (ex/raise :type :not-found
+                               :code :team-does-not-exist))
         team-id  (:id team)
 
         features (-> (cfeat/get-team-enabled-features cf/flags team)

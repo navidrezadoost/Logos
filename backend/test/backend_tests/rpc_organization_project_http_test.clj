@@ -50,6 +50,7 @@
    java.io.ByteArrayInputStream
    java.io.ByteArrayOutputStream
    java.io.StringWriter
+   java.net.URI
    java.net.http.HttpClient
    java.net.http.HttpRequest
    java.net.http.HttpRequest$BodyPublishers
@@ -58,7 +59,6 @@
    java.net.http.WebSocket
    java.net.http.WebSocket$Builder
    java.net.http.WebSocket$Listener
-   java.net.URI
    java.sql.DriverManager
    java.util.concurrent.TimeUnit
    java.util.zip.ZipInputStream))
@@ -3629,6 +3629,9 @@
     (t/is (= 200 (:status (rpc client (:cookie owner) "create-file"
                                {:project-id project-id
                                 :name "R45 governance-only owner file"}))))
+    (t/is (= 200 (:status (rpc client (:cookie admin) "create-file"
+                               {:project-id project-id
+                                :name "R45 governance-only admin file"}))))
 
     ;; Membership revocation removes governance access. An unrelated
     ;; Organization member never gains access to this Project.
