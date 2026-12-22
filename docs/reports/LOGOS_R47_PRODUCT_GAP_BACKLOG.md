@@ -25,3 +25,23 @@ assessment. It does not authorize new product policy.
 3. Keep Team-derived runtime disabled and preserve direct-grant precedence.
 4. Define Activity Board and immutable snapshot contracts before UI work.
 5. Add browser/server authorization parity evidence after the frontend is live.
+
+## R48 update — 2026-12-22
+
+The frontend preparation gap was narrowed but not closed. `pnpm install
+--frozen-lockfile` completed with the committed lockfile, while the official
+`pnpm run build:app` stopped because `/opt/emsdk/emsdk_env.sh` is missing. No
+application bundle was generated, and no browser journey could be run. Chrome
+Control could not open the local URL and the connected Chrome extension was
+unavailable.
+
+| R48 evidence | Status | Consequence |
+|---|---|---|
+| R47-UI-001 Frontend runtime | BLOCKED | Emscripten SDK and a serveable bundle are still required. |
+| R47-UI-004 Organization dashboard | NOT TESTED | Browser route evidence remains unavailable. |
+| R47-BR-005 Branch workflow UI | NOT TESTED | Review and Merge UI evidence remains unavailable. |
+| R47-AUTH-006 UI/server parity | NOT TESTED | Backend authorization evidence is not browser evidence. |
+
+The R47 API evidence for isolated Backend readiness, sign-in, Organization and
+Project listing remains valid. Registration and Team setup still depend on the
+unresolved Nitrate service. Team-derived runtime remains disabled.
