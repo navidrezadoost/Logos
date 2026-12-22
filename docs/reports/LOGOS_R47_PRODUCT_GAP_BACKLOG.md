@@ -256,3 +256,27 @@ still required before publication.
 | Native standalone compatibility | PASS | 17 tests and 120 assertions pass. |
 | Fresh browser verification | NOT TESTED | Source-backed browser runtime remains required. |
 | Fresh remote and Hosted CI | BLOCKED/PENDING | No publication or hosted qualification is claimed. |
+
+## R58 update — 2026-12-22
+
+R58 reviewed the R57 backing-Team lookup and confirmed the security boundary:
+Project authorization runs first, the lookup follows only the authoritative
+`project.team_id`, and deleted backing rows are rejected. Focused disposable
+suites pass: Organization HTTP 48/659, permission precedence 10/51, Branch
+Review 5/80, P0011B 4/81 and native standalone 17/120.
+
+The fresh source-backed browser environment was created, but identity seeding
+failed closed with `nitrate-unavailable`; no R58 browser role or content-merge
+result is claimed. The full shared suite remains blocked by an external
+connection refusal. Frontend JS/SCSS checks and token/CSS tests pass, while the
+official WASM build is blocked by the unavailable Rust 1.91.0 download and
+ClojureScript formatting reports five unrelated pre-existing files.
+
+| R58 evidence | Status | Consequence |
+|---|---|---|
+| R57 source security review | PASS | No Team substitution, membership or grant authority was added. |
+| Focused backend regression suites | PASS | All listed disposable suites passed with zero failures. |
+| Fresh browser role and persistence matrix | BLOCKED | Nitrate identity seeding failed closed. |
+| Full shared Backend suite | BLOCKED | External connection refusal remains unresolved. |
+| Frontend quality and WASM build | PARTIAL/BLOCKED | JS/SCSS checks pass; formatting and Rust toolchain remain open. |
+| Fresh remote and publication preflight | BLOCKED/NO-GO | GitHub fetch reset the connection; no push was attempted. |
