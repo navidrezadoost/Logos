@@ -4,7 +4,7 @@
 **Branch:** `development`
 **Starting HEAD:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
 **Final HEAD before the R60 commit:** `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c`
-**Final HEAD after the R60 commits:** `0db6111f5cc61726ce50b8c5838e08f49d9200b4`
+**Final HEAD after the R60 commits:** `60b8a4e4c7c2a06fa5b0e0f42f6d0dfb1cbb3e6a`
 **Remote development SHA:** `01509b333175b00b941a61abe7e55ea21baf1f72`
 
 ## Decision
@@ -32,9 +32,9 @@ report.
 - Fresh `origin/development` is `01509b333175b00b941a61abe7e55ea21baf1f72`;
   it matches the cached ref and is an ancestor of local HEAD — PASS.
 - Cached-reference outgoing chain before the R60 commit: 20 commits; the final
-  R60 chain contains 21 commits.
+  R60 chain contains 22 commits.
 - `git diff --check origin/development...HEAD` — PASS before R60 changes.
-- `scripts/check-commit` — PASS for all 21 outgoing commits.
+- `scripts/check-commit` — PASS for all 22 outgoing commits.
 - `git diff --check origin/development...HEAD` — PASS after the R60 commits.
 
 The outgoing inventory before R60 was:
@@ -87,8 +87,9 @@ item. Counts were not edited manually and no assertion was weakened.
 
 R59's final SHA and chain metadata were corrected to record final local SHA
 `48a2c936a9e4ef3acd2f7f3cae26c5c23973fb9c` and 20 outgoing commits at the
-R59 cached baseline. The R60 commits add one further documentation commit and
-one evidence-refresh commit, for 21 outgoing commits at the fresh remote SHA.
+R59 cached baseline. The R60 qualification and evidence-refresh commits are part of the final
+unpublished chain; the current chain contains 22 outgoing commits at the fresh
+remote SHA.
 
 ## WASM and Frontend build
 
