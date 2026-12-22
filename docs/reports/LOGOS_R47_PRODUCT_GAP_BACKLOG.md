@@ -127,3 +127,28 @@ The Branch Review and Main Merge focused backend suites passed with 77 tests and
 | R47-BR-005 Branch workflow UI | NOT TESTED | No authenticated browser Branch/Review action was executed in R52. |
 | R47-AUTH-006 UI/server parity | PARTIAL | Backend authorization evidence passes; browser negative identities remain pending. |
 | R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Licensed Nitrate remains required for Admin Console-enabled production paths. |
+
+## R53 update — 2026-12-22
+
+R53 recovered the dedicated P014A environment without changing its guard. A
+fresh PostgreSQL 18 / Valkey 9 network using `penpot_p014a_ci`, role
+`penpot_p014a`, Valkey DB 15 and HTTP port 34530 passed **48 tests and 658
+assertions** with zero failures. R52's guard failure was caused by using the
+R47 interactive database as the P014A target; that database remains unsuitable
+for P014A.
+
+R53 also exercised real Chrome sessions in the disabled-Admin-Console
+ development mode. The direct Project owner could sign in, open the Project,
+list files and create a Branch. A new cross-Organization outsider with no
+membership or Project grant received HTTP 404 for `get-project-files` and
+`create-logos-branch`, with no branch side effect. The full role matrix and
+browser Review/Main Merge flow remain incomplete because the available fixture
+lacked same-Project roles and the onboarding overlay blocked the Branch UI.
+
+| R53 evidence | Status | Consequence |
+|---|---|---|
+| P014A isolated HTTP | PASS | Dedicated identity and guard verified; 48/658 green. |
+| R47-UI-004 Organization dashboard | PARTIAL | Owner and outsider browser evidence exists; full role matrix remains. |
+| R47-BR-005 Branch workflow UI | PARTIAL | Owner Branch RPC passes; UI Review/Merge actions await a complete fixture. |
+| R47-AUTH-006 UI/server parity | PARTIAL | Owner allow and outsider deny are browser verified; remaining roles await R54. |
+| R47-AUTH-002 / R47-ORG-003 Nitrate paths | BLOCKED | Licensed Nitrate is still required for production Admin Console paths. |
