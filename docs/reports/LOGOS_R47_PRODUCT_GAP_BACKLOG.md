@@ -70,3 +70,23 @@ merge-dialog token assertion failure.
 Priority order is now: provide approved Nitrate access, rerun authenticated
 browser journeys, then resolve the SCSS token assertion before a Frontend PASS.
 Team-derived runtime remains disabled.
+
+## R50 update — 2026-12-22
+
+R50 repaired the SCSS token use in `workspace/branches.scss` and verified the
+pinned Frontend build path. The generated bundle loads in real local Chrome and
+reaches the isolated Backend. Authenticated `get-profile` still returns HTTP
+503 `nitrate-unavailable` because the approved Nitrate/Admin Console service
+and license are absent. This remains a dependency blocker; no fallback or
+bypass was added.
+
+| R50 evidence | Status | Consequence |
+|---|---|---|
+| R47-UI-001 Frontend runtime | IMPROVED | Pinned WASM, ClojureScript and asset builds pass locally. |
+| R47-UI-004 Organization dashboard | BLOCKED | Authenticated startup stops at `get-profile` HTTP 503. |
+| R47-BR-005 Branch workflow UI | NOT TESTED | Project and Branch routes require the approved Nitrate dependency. |
+| R47-AUTH-006 UI/server parity | NOT TESTED | Browser authorization matrix remains pending. |
+
+SCSS token coverage now passes. The next authorized step is to provide the
+licensed Nitrate service and repeat the authenticated browser matrix. Team-
+derived runtime remains disabled.

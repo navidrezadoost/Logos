@@ -1,11 +1,7 @@
 // Regression test for the SCSS spacing scale.
 //
-// `workspace/branches.scss` referenced `deprecated.$s-600`, but
-// `resources/styles/common/refactor/spacing.scss` never defined it, so the
-// whole CSS asset build failed with "Undefined variable". This test compiles
-// the affected stylesheet and asserts the merge dialog resolves to the
-// intended 600-unit width (37.5rem = 0.25rem * 150). It fails on the source
-// before the token is defined and passes once it is.
+// Keep the merge dialog tied to the shared $s-600 spacing token while retaining
+// its responsive viewport limit. The compiled value must remain 37.5rem.
 //
 // Run: node --test scripts/tests/scss-tokens.test.mjs
 
@@ -15,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as sass from "sass-embedded";
+import { readFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const frontend = path.resolve(here, "../..");
@@ -26,17 +23,22 @@ const loadPaths = [
   path.join(frontend, "src/app/main/ui/"),
 ];
 
-test("spacing scale defines the $s-600 token referenced by branches.scss", () => {
-  // Compile the affected stylesheet directly. Before the token exists this
-  // throws "Undefined variable"; after the fix it resolves to 37.5rem.
+test("spacing scale defines the $s-600 token referenced by branches.scss", async () => {
+  // Compile the affected stylesheet directly and verify the source token use.
   const entry = path.join(frontend, "src/app/main/ui/workspace/branches.scss");
+  const source = await readFile(entry, "utf8");
+  assert.match(
+    source,
+    /inline-size:\s*min\(deprecated\.\$s-600,\s*90vw\)/,
+    "merge dialog should use the $s-600 token",
+  );
   const result = sass.compile(entry, { loadPaths });
 
   // The merge dialog overrides the base dialog width (25rem) with
   // $s-600 = 0.25rem * 150 = 37.5rem.
   assert.match(
     result.css,
-    /merge-dialog\s*\{[^}]*inline-size:\s*37\.5rem/,
+    /merge-dialog\s*\{[^}]*inline-size:\s*min\(37\.5rem, 90vw\)/,
     "merge dialog should be 37.5rem wide ($s-600)",
   );
 });

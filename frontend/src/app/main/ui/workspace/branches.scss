@@ -130,7 +130,7 @@
 }
 
 .merge-dialog {
-  inline-size: min(37.5rem, 90vw);
+  inline-size: min(deprecated.$s-600, 90vw);
 }
 
 .dialog-title {
